@@ -13,6 +13,7 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 - `Facets/ChromiumPane.swift`, `Chromium.h`, `Chromium.mm`: Chromium panes through CEF, each an Alloy-style browser inside the pane's view. Everything the page sees is set through the DevTools protocol (`Emulation.setDeviceMetricsOverride`, whose `scale` is the zoom, `setUserAgentOverride` with client hints, `setTouchEmulationEnabled`, `setEmitTouchEventsForMouse`, `setScrollbarsHidden`); the page script goes in with `Page.addScriptToEvaluateOnNewDocument` and talks back through `Runtime.addBinding`.
 - `Facets/PaneScript.swift`: the script every page runs in both engines. It reports how far down the page is scrolled (as a share of the scrollable height, since each width makes the page a different length) for Sync Scrolling, captures WebKit's console, formats values for the console, and holds the WebKit touch layer. `PaneMessage` reads what it posts.
 - `Facets/Console.swift`, `ConsoleView.swift`: console lines, from Chromium's `Runtime.consoleAPICalled`, `Runtime.exceptionThrown` and `Log.entryAdded` events or from the WebKit page script, and the console docked under the panes.
+- Inspect opens each engine's own inspector in a window of its own: `ChromiumView.showDevTools` (CEF's DevTools, titled and placed by Facets once its window exists, since CEF leaves it untitled at a default size) and, for WebKit, `Facets.inspect`.
 - `Facets/AddressBar.swift`: the address field, an AppKit text field so a click selects the whole address.
 - `Facets/LoadError.swift`: each engine's network errors, worded the same way.
 - `Facets/Simulator.swift`: Open in Simulator, through `xcrun simctl`.
@@ -32,6 +33,9 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 - Only a navigation the person starts in a pane spreads to the others: in WebKit a link or form after a click, in Chromium `OnBeforeBrowse` with a user gesture and not a redirect. A site's own redirect, such as to its mobile site, stays in its pane.
 - iPadOS browsers send the Mac Safari user agent, as iPadOS does by default. Android presets send Chrome's reduced user agent (`Android 10; K`); the real model is only in the client hints.
 - `NSAllowsArbitraryLoadsInWebContent` lets WebKit panes open `http` sites.
+- WebKit has no public way for an app to open Web Inspector. Facets turns on the `developerExtrasEnabled` preference before the web view is made and calls `show` on its `_inspector`; without the preference `show` does nothing.
+- Anything Facets puts in a page must not change what an inspector shows of the site: the touch cursor is an adopted stylesheet, not a `<style>` element, and is there only while Touch is on.
+- WebKit doesn't draw content in a window that's fully covered, so screenshots of a window opened in the background come out blank.
 - Mobile Safari opens each page the app sends to a simulator as it would a link from another app. Right after a first boot it takes a while longer than the boot to accept a URL, so the first one is retried.
 - Not sandboxed: the app runs `xcrun simctl`.
 - Minimum macOS is 26.0. Don't add `#available` branches.

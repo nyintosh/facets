@@ -120,11 +120,14 @@ enum PaneScript {
           }
 
           const circle = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='10' fill='rgba(0,0,0,0.25)' stroke='white' stroke-width='2'/></svg>";
-          const cursor = document.createElement('style');
-          cursor.textContent = 'html, html * { cursor: url("data:image/svg+xml,' + encodeURIComponent(circle) + '") 12 12, default !important; }';
+          // An adopted sheet, so the page's DOM stays exactly as the site serves it.
+          const cursor = new CSSStyleSheet();
+          cursor.replaceSync('html, html * { cursor: url("data:image/svg+xml,' + encodeURIComponent(circle) + '") 12 12, default !important; }');
           window.__facetsTouch = value => {
             on = value;
-            if (on) { touchScreen(); document.documentElement.appendChild(cursor); } else cursor.remove();
+            const others = document.adoptedStyleSheets.filter(sheet => sheet !== cursor);
+            document.adoptedStyleSheets = on ? [...others, cursor] : others;
+            if (on) touchScreen();
           };
           window.__facetsTouch(\#(on));
         })();

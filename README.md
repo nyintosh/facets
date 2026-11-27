@@ -34,6 +34,7 @@ Each page is drawn by the engine that draws it on the real device: WebKit for Sa
 - **Devices that behave like devices.** Phones and tablets get mobile layout and report a touch screen. With Touch on (the hand on a device's bar), the mouse acts as a finger: a click is a tap, dragging scrolls with momentum, and hover stops.
 - **Open in Simulator.** An iPhone or iPad opens in Xcode's iOS Simulator, in real Mobile Safari, on the same page, and follows the page as you browse.
 - **Rotate and fold.** Turn a phone or tablet to landscape, and open or close a foldable.
+- **The real inspectors.** Inspect (`</>` on a device's bar) opens that engine's own tools for the device's page: Chrome DevTools for a Chromium device, Web Inspector for a WebKit one, with every panel (Elements, Console, Network, Sources, Application or Storage, and the rest).
 - **A console for every device.** The console docked at the bottom shows each device's logs, warnings and errors, together or one device at a time, and runs JavaScript in one device or all of them. A red count on a device's bar shows its errors.
 - **Every device fits.** Zoom to Fit shows every page at one shared size, so all of them fit in the window; Arrange Panes packs them tightly. Drag a device by the tab on its bar to move it.
 - **Keyboard first.** ⌘L to type an address, ⌘R to reload every device, ⌘[ and ⌘] for Back and Forward, ⌥⌘C for the console, ⌘9 for Zoom to Fit.

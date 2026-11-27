@@ -95,6 +95,7 @@ struct ChromiumPane: NSViewRepresentable {
             coordinator.device = pane.device
             coordinator.browser = pane.browser
             emulateIdentity(of: device, in: view)
+            view.devToolsTitle = "Chrome DevTools — \(pane.device)"
             coordinator.loaded = nil
             coordinator.touch = nil
         }

@@ -113,8 +113,11 @@ struct WebPane: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(facets: facets, paneID: pane.id) }
 
     func makeNSView(context: Context) -> ScaledWebView {
-        let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        // Opens in Safari's Web Inspector (Develop menu), which inspects the real engine.
+        // Web Inspector, from Inspect on the pane's bar or Inspect Element in the page's menu; WebKit opens it only with
+        // its developer extras on. Inspectable also lets Safari's Develop menu attach to the page.
+        let configuration = WKWebViewConfiguration()
+        configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.isInspectable = true
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator

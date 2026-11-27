@@ -182,6 +182,17 @@ final class Facets {
         }
     }
 
+    /// Opens the pane engine's own inspector in a window of its own: Chrome DevTools for a Chromium pane, Web Inspector
+    /// for a WebKit pane.
+    func inspect(_ pane: Pane.ID) {
+        if let view = chromiumViews[pane] {
+            view.showDevTools()
+        } else if let webView = webViews[pane] {
+            // WebKit has no public way for an app to open Web Inspector; this is WebKit's own inspector object.
+            (webView.value(forKey: "_inspector") as? NSObject)?.perform(Selector(("show")))
+        }
+    }
+
     /// Opens the console on one device, from the error badge on its bar.
     func showConsole(for pane: Pane.ID) {
         consoleDevice = pane

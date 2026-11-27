@@ -46,6 +46,9 @@ NS_SWIFT_UI_ACTOR
 - (void)sendDevToolsMethod:(NSString *)method
                     params:(NSDictionary<NSString *, id> *)params
                      reply:(nullable void (^)(BOOL success, NSString *result))reply;
+/// Opens Chrome DevTools for this browser in a window of its own, titled `devToolsTitle`.
+- (void)showDevTools;
+@property (nonatomic, copy, nullable) NSString *devToolsTitle;
 - (void)goBack;
 - (void)goForward;
 - (void)reload;

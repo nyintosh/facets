@@ -154,6 +154,7 @@ class Cleared : public CefCompletionCallback, public CefDeleteCookiesCallback {
 };
 
 constexpr int kInspectElement = MENU_ID_USER_FIRST;
+constexpr NSSize kDevToolsSize = {1100, 720};
 
 /// A pane's browser, or with no view, the DevTools window of one.
 class Client : public CefClient,
@@ -164,7 +165,10 @@ class Client : public CefClient,
                public CefContextMenuHandler,
                public CefDevToolsMessageObserver {
   public:
-    explicit Client(ChromiumView *view) : view_(view), devTools_(view == nil) {}
+    explicit Client(ChromiumView *view) : view_(view), devTools_(false) {}
+    /// A DevTools window's client: the window gets `title` and `frame` once it exists, since CEF's own DevTools window
+    /// keeps a default size and no title.
+    Client(NSString *title, NSRect frame) : view_(nil), devTools_(true), devToolsTitle_(title), devToolsFrame_(frame) {}
 
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
     CefRefPtr<CefLoadHandler> GetLoadHandler() override { return devTools_ ? nullptr : this; }
@@ -177,6 +181,10 @@ class Client : public CefClient,
         if (!devTools_) {
             browsersBeingCreated -= 1;
             [view_ browserCreated:browser];
+        } else {
+            NSWindow *window = CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(browser->GetHost()->GetWindowHandle()).window;
+            window.title = devToolsTitle_ ?: @"";
+            [window setFrame:devToolsFrame_ display:YES];
         }
         // Quitting while this browser was being made.
         if (allBrowsersClosed) {
@@ -314,6 +322,8 @@ class Client : public CefClient,
 
   private:
     __weak ChromiumView *view_;
+    NSString *devToolsTitle_;
+    NSRect devToolsFrame_;
     const bool devTools_;
 
     IMPLEMENT_REFCOUNTING(Client);
@@ -606,8 +616,19 @@ class Client : public CefClient,
     if (_browser) {
         CefWindowInfo info;
         info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
-        _browser->GetHost()->ShowDevTools(info, new Client(nil), CefBrowserSettings(), point);
+        // Centred over the app's window, kept on its screen.
+        NSRect window = self.window.frame;
+        NSRect visible = (self.window.screen ?: NSScreen.mainScreen).visibleFrame;
+        NSSize size = NSMakeSize(MIN(kDevToolsSize.width, NSWidth(visible)), MIN(kDevToolsSize.height, NSHeight(visible)));
+        NSRect frame = NSMakeRect(NSMidX(window) - size.width / 2, NSMidY(window) - size.height / 2, size.width, size.height);
+        frame.origin.x = MIN(MAX(NSMinX(frame), NSMinX(visible)), NSMaxX(visible) - size.width);
+        frame.origin.y = MIN(MAX(NSMinY(frame), NSMinY(visible)), NSMaxY(visible) - size.height);
+        _browser->GetHost()->ShowDevTools(info, new Client(_devToolsTitle, frame), CefBrowserSettings(), point);
     }
+}
+
+- (void)showDevTools {
+    [self showDevToolsAt:CefPoint()];
 }
 
 - (void)close {
