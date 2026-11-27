@@ -1,0 +1,151 @@
+import SwiftUI
+
+/// A pane's page in Chromium, for Chrome, Edge, Opera, Brave and Samsung Internet, emulated through the DevTools
+/// protocol like Chrome DevTools' device mode: the page lays out at the device's screen size and Chromium draws it at
+/// `zoom`.
+struct ChromiumPane: NSViewRepresentable {
+    let pane: Pane
+    let url: URL?
+    let zoom: CGFloat
+    let facets: Facets
+
+    final class Coordinator {
+        let facets: Facets
+        let paneID: Pane.ID
+        var device: String?
+        var browser: String?
+        var touch: Bool?
+        var screen: CGSize?
+        var zoom: CGFloat?
+        var loaded: URL?
+
+        init(facets: Facets, paneID: Pane.ID) {
+            self.facets = facets
+            self.paneID = paneID
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(facets: facets, paneID: pane.id) }
+
+    func makeNSView(context: Context) -> ChromiumView {
+        let view = ChromiumView()
+        facets.chromiumViews[pane.id] = view
+        view.historyChanged = { [facets, id = pane.id] canGoBack, canGoForward in
+            facets.historyChanged(id, canGoBack: canGoBack, canGoForward: canGoForward)
+        }
+        view.loadingChanged = { [facets, id = pane.id] progress, loading in
+            facets.loadingChanged(id, progress: progress, loading: loading)
+        }
+        // A page the person opens here opens in every pane; this pane already has it.
+        view.userNavigated = { [coordinator = context.coordinator] url in
+            coordinator.loaded = url
+            coordinator.facets.url = url
+        }
+        view.loadStarted = { [facets, id = pane.id] in
+            facets.loadErrors[id] = nil
+            facets.consoles[id] = nil
+        }
+        view.loadFailed = { [facets, id = pane.id] code, text, address in
+            if let url = URL(string: address), let loadError = LoadError.chromium(code: code, text: text, url: url) {
+                facets.loadErrors[id] = loadError
+            }
+        }
+        // The page script's messages arrive as calls of its binding; the console comes from Chromium's own events.
+        view.devToolsEvent = { [facets, id = pane.id] method, params in
+            if let entry = ConsoleEntry(devToolsEvent: method, params: params) {
+                facets.log(entry, in: id)
+                return
+            }
+            guard method == "Runtime.bindingCalled",
+                  let event = try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any],
+                  event["name"] as? String == PaneScript.channel,
+                  let payload = event["payload"] as? String,
+                  let message = PaneMessage(payload) else { return }
+            facets.received(message, from: id)
+        }
+        // Before the site loads, like the emulation: the page script runs in every page this browser opens. With the
+        // Page and Runtime domains on, Chromium carries the script and the binding into each new renderer process;
+        // without them a cross-site page starts with neither.
+        view.sendDevToolsMethod("Page.enable", params: [:])
+        view.sendDevToolsMethod("Runtime.enable", params: [:])
+        view.sendDevToolsMethod("Log.enable", params: [:])
+        view.sendDevToolsMethod("Runtime.addBinding", params: ["name": PaneScript.channel])
+        view.sendDevToolsMethod("Page.addScriptToEvaluateOnNewDocument", params: ["source": PaneScript.chromium])
+        update(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: ChromiumView, context: Context) {
+        update(view, context: context)
+    }
+
+    static func dismantleNSView(_ view: ChromiumView, coordinator: Coordinator) {
+        view.close()
+        coordinator.facets.chromiumViews[coordinator.paneID] = nil
+        coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
+        coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
+        coordinator.facets.loadErrors[coordinator.paneID] = nil
+        coordinator.facets.consoles[coordinator.paneID] = nil
+    }
+
+    private func update(_ view: ChromiumView, context: Context) {
+        let coordinator = context.coordinator
+        guard let device = Device.named(pane.device) else { return }
+        if coordinator.device != pane.device || coordinator.browser != pane.browser {
+            coordinator.device = pane.device
+            coordinator.browser = pane.browser
+            emulateIdentity(of: device, in: view)
+            coordinator.loaded = nil
+            coordinator.touch = nil
+        }
+        // Touch switches in the page that's open, without a reload.
+        if coordinator.touch != pane.usesTouch {
+            coordinator.touch = pane.usesTouch
+            emulateTouch(of: device, in: view)
+        }
+        // Turning, folding and zooming change only the screen; the page stays, like on a real device.
+        if coordinator.screen != pane.screen || coordinator.zoom != zoom {
+            coordinator.screen = pane.screen
+            coordinator.zoom = zoom
+            emulateScreen(of: device, in: view)
+        }
+        if let url, coordinator.loaded != url {
+            coordinator.loaded = url
+            view.load(url)
+        }
+    }
+
+    private func emulateIdentity(of device: Device, in view: ChromiumView) {
+        let identity = Identity.of(device, pane.browser)
+        // Phones and tablets draw no scrollbars over the page, like their browsers.
+        view.sendDevToolsMethod("Emulation.setScrollbarsHidden", params: ["hidden": device.mobile])
+        var userAgent: [String: Any] = ["userAgent": identity.userAgent, "platform": identity.platform]
+        userAgent["userAgentMetadata"] = identity.hints
+        view.sendDevToolsMethod("Emulation.setUserAgentOverride", params: userAgent)
+    }
+
+    /// A touch device's page always sees a touch screen. In touch mode the mouse also acts as a finger, as in Chrome
+    /// DevTools' device mode: taps, dragging that scrolls with a fling, no hover, and Chrome's touch circle for a pointer.
+    private func emulateTouch(of device: Device, in view: ChromiumView) {
+        let screen = device.touch || pane.usesTouch
+        view.sendDevToolsMethod("Emulation.setTouchEmulationEnabled", params: screen ? ["enabled": true, "maxTouchPoints": 5] : ["enabled": false])
+        view.sendDevToolsMethod("Emulation.setEmitTouchEventsForMouse", params: ["enabled": pane.usesTouch, "configuration": device.mobile ? "mobile" : "desktop"])
+    }
+
+    private func emulateScreen(of device: Device, in view: ChromiumView) {
+        let screen = pane.screen
+        view.sendDevToolsMethod("Emulation.setDeviceMetricsOverride", params: [
+            "width": Int(screen.width),
+            "height": Int(screen.height),
+            "deviceScaleFactor": device.scale,
+            "mobile": device.mobile,
+            "scale": zoom,
+            "screenWidth": Int(screen.width),
+            "screenHeight": Int(screen.height),
+            "screenOrientation": [
+                "type": screen.width > screen.height ? "landscapePrimary" : "portraitPrimary",
+                "angle": pane.landscape ? 90 : 0,
+            ],
+        ])
+    }
+}

@@ -1,0 +1,85 @@
+import SwiftUI
+
+@main
+struct FacetsApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    @State private var facets = Facets()
+
+    var body: some Scene {
+        Window("Facets", id: "main") {
+            ContentView()
+                .environment(facets)
+                .frame(minWidth: 720, minHeight: 480)
+        }
+        .defaultSize(width: 1440, height: 900)
+        .commands { FacetsCommands(facets: facets) }
+
+        Settings {
+            SettingsView()
+                .environment(facets)
+        }
+    }
+}
+
+/// Chromium starts before the window opens its panes, and the app quits only after every Chromium browser closed.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        Chromium.start()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Chromium.closeAllBrowsers { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Chromium.stop()
+    }
+}
+
+/// Every toolbar action is also a menu bar command (HIG, Toolbars › macOS), with the usual browser shortcuts.
+struct FacetsCommands: Commands {
+    @Bindable var facets: Facets
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Open Location…") { facets.addressRequests += 1 }
+                .keyboardShortcut("l")
+            Button("Close Page") { facets.url = nil }
+                .disabled(facets.url == nil)
+            Menu("Add Device") {
+                DeviceMenuItems { facets.addPane($0) }
+            }
+        }
+        CommandGroup(before: .toolbar) {
+            Button("Stop", action: facets.stopLoading)
+                .keyboardShortcut(".")
+                .disabled(facets.loadProgress.isEmpty)
+            Button("Reload All Panes", action: facets.reload)
+                .keyboardShortcut("r")
+            Button("Reload All Panes From Origin", action: facets.reloadFromOrigin)
+                .keyboardShortcut("r", modifiers: [.command, .option])
+            Divider()
+            // Preview's shortcuts for the same two sizes.
+            Button("Actual Size") { facets.zoomToFit = false }
+                .keyboardShortcut("0")
+                .disabled(!facets.zoomToFit)
+            Toggle("Zoom to Fit", isOn: $facets.zoomToFit)
+                .keyboardShortcut("9")
+            Toggle("Sync Scrolling", isOn: $facets.syncScrolling)
+            Button(facets.showsConsole ? "Hide Console" : "Show Console") { facets.showsConsole.toggle() }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+            Button("Arrange Panes") { facets.arrangeRequests += 1 }
+                .disabled(facets.panes.count < 2)
+            Divider()
+        }
+        CommandMenu("History") {
+            Button("Back", action: facets.goBack)
+                .keyboardShortcut("[")
+                .disabled(facets.panesWithBack.isEmpty)
+            Button("Forward", action: facets.goForward)
+                .keyboardShortcut("]")
+                .disabled(facets.panesWithForward.isEmpty)
+        }
+    }
+}

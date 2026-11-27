@@ -1,0 +1,375 @@
+import SwiftUI
+
+/// A device's bar over its page: one Liquid Glass capsule, like a small toolbar, with the device's icon, device and
+/// browser menus at the left and its size, rotate, fold and remove at the right; the drag handle is a glass tab that
+/// melts into the top of it.
+/// On a narrow pane the size goes first, then the icon, then the device's buttons fold into a More menu, then Remove
+/// does too, and last the names shorten; both menus and the error count always stay.
+struct PaneView: View {
+    @Environment(Facets.self) private var facets
+    @Binding var pane: Pane
+    let zoom: CGFloat
+    let dragging: Bool
+    let remove: () -> Void
+    /// The handle's drag, in the window's pane area (`dragSpace`).
+    let drag: (CGPoint) -> Void
+    let dragEnded: () -> Void
+
+    @State private var openingSimulator = false
+    @State private var simulatorFailure: String?
+
+    static let dragSpace = "panes"
+
+    private static let tabHeight: CGFloat = 16
+    /// How far the tab sinks into the bar, so their glass joins.
+    private static let tabOverlap: CGFloat = 4
+    private static let buttonSize: CGFloat = 24
+    private static let barHeight: CGFloat = 32
+    private static let barSpacing: CGFloat = 8
+    /// The bar's height and the gap under it, which Zoom to Fit leaves for.
+    static let headerSpace = tabHeight - tabOverlap + barHeight + barSpacing
+
+    var body: some View {
+        let screen = pane.screen
+        VStack(spacing: Self.barSpacing) {
+            bar(screen: screen)
+                .frame(width: screen.width * zoom)
+            page
+                .overlay {
+                    if let loadError = facets.loadErrors[pane.id] {
+                        ContentUnavailableView {
+                            Label(loadError.title, systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(loadError.detail)
+                        } actions: {
+                            Button("Try Again") { facets.retry(pane.id) }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.background)
+                    }
+                }
+                .frame(width: screen.width * zoom, height: screen.height * zoom)
+                .opacity(dragging ? 0.35 : 1)
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        }
+        // While dragged, the pane's place shows where it will land.
+        .overlay {
+            if dragging {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .padding(-6)
+            }
+        }
+        .onChange(of: pane.device) {
+            pane.landscape = false
+            pane.unfolded = false
+            pane.touchInput = nil
+            // The browser stays when the new device has it; otherwise it's the one Settings chose for that kind of device.
+            if let platform = Device.named(pane.device)?.platform, !platform.browsers.contains(pane.browser) {
+                pane.browser = platform.defaultBrowser
+            }
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        let engine = Device.named(pane.device).map { Identity.of($0, pane.browser).engine }
+        if facets.url == nil {
+            blueprint
+        } else {
+            switch engine {
+            case .chromium where Chromium.isRunning:
+                ChromiumPane(pane: pane, url: facets.url, zoom: zoom, facets: facets)
+            case .chromium:
+                ContentUnavailableView("Chromium Couldn’t Start", systemImage: "exclamationmark.triangle", description: Text("Quit Facets and open it again to use \(pane.browser)."))
+                    .background(.background)
+            case .webKit, nil:
+                WebPane(pane: pane, url: facets.url, facets: facets)
+            }
+        }
+    }
+
+    /// Before a site is open, the screen as a blueprint: a faint dotted grid, its size large in the middle, and the
+    /// device and browser under it.
+    private var blueprint: some View {
+        ZStack {
+            Rectangle().fill(.fill.quaternary)
+            Canvas { context, size in
+                let step: CGFloat = 16
+                let dot: CGFloat = 2
+                var y = step
+                while y < size.height {
+                    var x = step
+                    while x < size.width {
+                        context.fill(Path(ellipseIn: CGRect(x: x - dot / 2, y: y - dot / 2, width: dot, height: dot)), with: .style(.quaternary))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            VStack(spacing: 4) {
+                Text(sizeText(pane.screen, withZoom: false))
+                    .font(.system(size: 26, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Text("\(pane.device) · \(pane.browser)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .overlay(Rectangle().strokeBorder(.separator))
+    }
+
+    private func bar(screen: CGSize) -> some View {
+        let device = Device.named(pane.device)
+        return GlassEffectContainer {
+            VStack(spacing: -Self.tabOverlap) {
+                handle
+                // The first row that fits: the size loses its zoom, then goes, then the icon, then the device's buttons fold
+                // into More, then Remove does too, and last the names shorten. Both menus and the error count always stay.
+                ViewThatFits(in: .horizontal) {
+                    row(device, icon: true, size: sizeText(screen, withZoom: true), buttons: true)
+                    row(device, icon: true, size: sizeText(screen, withZoom: false), buttons: true)
+                    row(device, icon: true, size: nil, buttons: true)
+                    row(device, icon: false, size: nil, buttons: true)
+                    row(device, icon: false, size: nil, buttons: false)
+                    row(device, icon: false, size: nil, buttons: false, removeInMenu: true)
+                    row(device, icon: false, size: nil, buttons: false, removeInMenu: true, shortNames: true)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: Self.barHeight)
+                .glassEffect(.regular, in: .capsule)
+            }
+        }
+        .font(.system(size: 13))
+        .alert("Can’t Open \(pane.device) in Simulator", isPresented: Binding { simulatorFailure != nil } set: { if !$0 { simulatorFailure = nil } }) {
+            Button("OK") {}
+        } message: {
+            Text(simulatorFailure ?? "")
+        }
+    }
+
+    private func row(_ device: Device?, icon: Bool, size: String?, buttons: Bool, removeInMenu: Bool = false, shortNames: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            if icon {
+                Image(systemName: symbol(device))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+            }
+            // Shortened, both names give way together; the shorter keeps its full width first.
+            HStack(spacing: 2) {
+                devicePicker
+                browserPicker
+            }
+            .fixedSize(horizontal: !shortNames, vertical: false)
+            Spacer(minLength: 4)
+            errorCount
+            if let size {
+                Text(size)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            if buttons {
+                deviceButtons(device)
+            } else {
+                moreMenu(device, withRemove: removeInMenu)
+            }
+            if !removeInMenu {
+                iconButton("Remove Device", symbol: "xmark", action: remove)
+                    .imageScale(.small)
+            }
+        }
+    }
+
+    /// The error count: the red symbol, then the number in the bar's own type. It opens the console on this device.
+    @ViewBuilder private var errorCount: some View {
+        let errors = facets.consoles[pane.id]?.count { $0.level == .error } ?? 0
+        if errors > 0 {
+            Button {
+                facets.showConsole(for: pane.id)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "xmark.octagon.fill")
+                        .imageScale(.small)
+                        .foregroundStyle(.red)
+                    Text(errors, format: .number)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .pointerStyle(.link)
+            .help(errors == 1 ? "1 Error — Show in Console" : "\(errors) Errors — Show in Console")
+        }
+    }
+
+    private func deviceButtons(_ device: Device?) -> some View {
+        HStack(spacing: 6) {
+            iconButton(pane.usesTouch ? "Turn Off Touch" : "Turn On Touch", symbol: "hand.tap") {
+                pane.touchInput = !pane.usesTouch
+            }
+            .foregroundStyle(pane.usesTouch ? Color.accentColor : .secondary)
+            if let device, device.simulator != nil {
+                if openingSimulator {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: Self.buttonSize, height: Self.buttonSize)
+                        .help("Opening in Simulator…")
+                } else {
+                    iconButton("Open in Simulator", symbol: "arrow.up.forward.app") {
+                        openInSimulator(device)
+                    }
+                }
+            }
+            if device?.touch == true {
+                iconButton(pane.landscape ? "Portrait" : "Landscape", symbol: "rectangle.portrait.rotate") {
+                    pane.landscape.toggle()
+                }
+            }
+            if device?.unfolded != nil {
+                iconButton(pane.unfolded ? "Fold" : "Unfold", symbol: "rectangle.portrait.split.2x1") {
+                    pane.unfolded.toggle()
+                }
+                .foregroundStyle(pane.unfolded ? Color.accentColor : .secondary)
+            }
+        }
+    }
+
+    /// The device's buttons as one menu, for a bar too narrow for them.
+    private func moreMenu(_ device: Device?, withRemove: Bool) -> some View {
+        Menu {
+            Button(pane.usesTouch ? "Turn Off Touch" : "Turn On Touch") {
+                pane.touchInput = !pane.usesTouch
+            }
+            if let device, device.simulator != nil {
+                Button(openingSimulator ? "Opening in Simulator…" : "Open in Simulator") {
+                    openInSimulator(device)
+                }
+                .disabled(openingSimulator)
+            }
+            if device?.touch == true {
+                Button(pane.landscape ? "Portrait" : "Landscape") {
+                    pane.landscape.toggle()
+                }
+            }
+            if device?.unfolded != nil {
+                Button(pane.unfolded ? "Fold" : "Unfold") {
+                    pane.unfolded.toggle()
+                }
+            }
+            if withRemove {
+                Divider()
+                Button("Remove Device", role: .destructive, action: remove)
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.borderless)
+        .frame(width: Self.buttonSize, height: Self.buttonSize)
+        .contentShape(.rect)
+        .pointerStyle(.link)
+        .help("More")
+    }
+
+    private func openInSimulator(_ device: Device) {
+        openingSimulator = true
+        Task {
+            do {
+                facets.simulators.insert(try await Simulator.open(device, url: facets.url))
+            } catch {
+                simulatorFailure = error.localizedDescription
+            }
+            openingSimulator = false
+        }
+    }
+
+    /// A small glass tab on top of the bar, in the accent colour while it's dragged.
+    private var handle: some View {
+        GripDots()
+            .frame(width: 44, height: Self.tabHeight)
+            .glassEffect(dragging ? .regular.tint(.accentColor) : .regular, in: .rect(cornerRadius: 7))
+            .contentShape(.rect)
+            .pointerStyle(dragging ? .grabActive : .grabIdle)
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.dragSpace))
+                    .onChanged { drag($0.location) }
+                    .onEnded { _ in dragEnded() }
+            )
+            .help("Drag to Move")
+            .accessibilityHidden(true)
+    }
+
+    private func symbol(_ device: Device?) -> String {
+        guard let device else { return "rectangle" }
+        switch device.platform {
+        case .iOS: return "iphone"
+        case .iPadOS: return "ipad"
+        case .android: return "smartphone"
+        case .macOS: return "laptopcomputer"
+        case .windows: return device.size.width > 1600 ? "desktopcomputer" : "laptopcomputer"
+        }
+    }
+
+    private var devicePicker: some View {
+        Picker("Device", selection: $pane.device) {
+            ForEach(Device.groups, id: \.self) { group in
+                Section(group) {
+                    ForEach(Device.all.filter { $0.group == group }) { Text($0.name).tag($0.name) }
+                }
+            }
+        }
+        .pickerStyle(.menu)
+        .buttonStyle(.borderless)
+        .labelsHidden()
+        .pointerStyle(.link)
+    }
+
+    private var browserPicker: some View {
+        Picker("Browser", selection: $pane.browser) {
+            ForEach(Device.named(pane.device)?.platform.browsers ?? [], id: \.self) { Text($0).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .buttonStyle(.borderless)
+        .labelsHidden()
+        .foregroundStyle(.secondary)
+        .pointerStyle(.link)
+    }
+
+    private func iconButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .frame(width: Self.buttonSize, height: Self.buttonSize)
+            .contentShape(.rect)
+            .pointerStyle(.link)
+            .help(title)
+    }
+
+    private func sizeText(_ screen: CGSize, withZoom: Bool) -> String {
+        let size = "\(Int(screen.width)) × \(Int(screen.height))"
+        return withZoom && zoom < 1 ? "\(size) (\(Int((zoom * 100).rounded()))%)" : size
+    }
+}
+
+/// The drag handle's grip: six dots in two rows.
+struct GripDots: View {
+    var body: some View {
+        Canvas { context, size in
+            let dot: CGFloat = 3
+            let columns: [CGFloat] = [-5.5, 0, 5.5]
+            let rows: [CGFloat] = [-2.5, 2.5]
+            for x in columns {
+                for y in rows {
+                    let rect = CGRect(x: size.width / 2 + x - dot / 2, y: size.height / 2 + y - dot / 2, width: dot, height: dot)
+                    context.fill(Path(ellipseIn: rect), with: .style(.secondary))
+                }
+            }
+        }
+    }
+}

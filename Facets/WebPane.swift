@@ -1,0 +1,194 @@
+import SwiftUI
+import WebKit
+
+/// Holds a page at the device's full screen size and shows it at the size SwiftUI gives it: its bounds stay the screen
+/// while its frame is the zoomed size, so AppKit scales the drawing and maps clicks back (Zoom to Fit).
+final class ScaledWebView: NSView {
+    let webView: WKWebView
+    var screen: CGSize = .zero {
+        didSet { needsLayout = true }
+    }
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        addSubview(webView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        guard screen.width > 0, screen.height > 0 else { return }
+        setBoundsSize(screen)
+        webView.frame = CGRect(origin: .zero, size: screen)
+    }
+}
+
+/// A pane's page in Safari's engine (WKWebView), for Safari and every iOS browser, laying out at the device's screen
+/// size and shown at the size SwiftUI gives it.
+struct WebPane: NSViewRepresentable {
+    let pane: Pane
+    let url: URL?
+    let facets: Facets
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        let facets: Facets
+        let paneID: Pane.ID
+        var device: String?
+        var browser: String?
+        var touch: Bool?
+        var loaded: URL?
+        var loadingObservations: [NSKeyValueObservation] = []
+        /// Set from the person's click until that page commits: WebKit asks again for each server redirect, with the
+        /// click's navigation type, and a redirect (a mobile site, say) must stay in this pane.
+        var followingClick = false
+
+        init(facets: Facets, paneID: Pane.ID) {
+            self.facets = facets
+            self.paneID = paneID
+        }
+
+        /// A page the person opens here (a link or a form) opens in every pane; this pane already has it. Redirects
+        /// and pages the app loads stay in their pane.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            let mainFrame = action.targetFrame?.isMainFrame ?? true
+            if mainFrame, !followingClick, action.navigationType == .linkActivated || action.navigationType == .formSubmitted, let url = action.request.url {
+                followingClick = true
+                follow(url)
+            }
+            return .allow
+        }
+
+        /// A link that would open a new window opens in the pane, so every pane stays one device.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let url = action.request.url {
+                follow(url)
+                webView.load(URLRequest(url: url))
+            }
+            return nil
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            facets.loadErrors[paneID] = nil
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            followingClick = false
+            facets.consoles[paneID] = nil
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            followingClick = false
+            failed(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            failed(error)
+        }
+
+        /// The page script's messages.
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let message = PaneMessage(message.body) {
+                facets.received(message, from: paneID)
+            }
+        }
+
+        private func follow(_ url: URL) {
+            loaded = url
+            facets.url = url
+        }
+
+        private func failed(_ error: Error) {
+            let url = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? loaded
+            if let url, let loadError = LoadError.webKit(error, url: url) {
+                facets.loadErrors[paneID] = loadError
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(facets: facets, paneID: pane.id) }
+
+    func makeNSView(context: Context) -> ScaledWebView {
+        let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        // Opens in Safari's Web Inspector (Develop menu), which inspects the real engine.
+        webView.isInspectable = true
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        webView.configuration.userContentController.add(context.coordinator, name: PaneScript.channel)
+        facets.webViews[pane.id] = webView
+        let report: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
+            facets.loadingChanged(id, progress: webView.estimatedProgress, loading: webView.isLoading)
+        }
+        let reportHistory: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
+            facets.historyChanged(id, canGoBack: webView.canGoBack, canGoForward: webView.canGoForward)
+        }
+        // WebKit reports these on the main thread.
+        context.coordinator.loadingObservations = [
+            webView.observe(\.estimatedProgress) { webView, _ in MainActor.assumeIsolated { report(webView) } },
+            webView.observe(\.isLoading) { webView, _ in MainActor.assumeIsolated { report(webView) } },
+            webView.observe(\.canGoBack) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
+            webView.observe(\.canGoForward) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
+        ]
+        let view = ScaledWebView(webView: webView)
+        update(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: ScaledWebView, context: Context) {
+        update(view, context: context)
+    }
+
+    static func dismantleNSView(_ view: ScaledWebView, coordinator: Coordinator) {
+        view.webView.stopLoading()
+        view.webView.configuration.userContentController.removeScriptMessageHandler(forName: PaneScript.channel)
+        coordinator.facets.webViews[coordinator.paneID] = nil
+        coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
+        coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
+        coordinator.facets.loadErrors[coordinator.paneID] = nil
+        coordinator.facets.consoles[coordinator.paneID] = nil
+    }
+
+    private func update(_ view: ScaledWebView, context: Context) {
+        view.screen = pane.screen
+        let webView = view.webView
+        let coordinator = context.coordinator
+        let identityChanged = coordinator.device != pane.device || coordinator.browser != pane.browser
+        if identityChanged || coordinator.touch != pane.usesTouch, let device = Device.named(pane.device) {
+            coordinator.device = pane.device
+            coordinator.browser = pane.browser
+            coordinator.touch = pane.usesTouch
+            emulate(device, in: webView)
+            if identityChanged {
+                coordinator.loaded = nil
+            } else {
+                // Touch switches in the page that's open; the scripts above cover the pages after it.
+                webView.evaluateJavaScript(PaneScript.touch(pane.usesTouch))
+            }
+        }
+        if let url, coordinator.loaded != url {
+            coordinator.loaded = url
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    /// The user agent goes on every request; the script makes the page's own checks agree with it. The page script goes
+    /// in with it, since changing devices replaces every script.
+    private func emulate(_ device: Device, in webView: WKWebView) {
+        let identity = Identity.of(device, pane.browser)
+        webView.customUserAgent = identity.userAgent
+        let touchPoints = device.touch ? 5 : 0
+        let source = """
+        Object.defineProperty(Navigator.prototype, 'platform', { get: () => '\(identity.platform)' });
+        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => \(touchPoints) });
+        """
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        controller.addUserScript(WKUserScript(source: PaneScript.webKit, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: PaneScript.touchLayer(screen: device.touch, on: pane.usesTouch), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+}
