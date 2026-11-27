@@ -38,6 +38,10 @@ struct ContentView: View {
                             drop()
                         }
                         .offset(x: frames[pane.id]?.minX ?? 0, y: frames[pane.id]?.minY ?? 0)
+                        .transition(Motion.pane)
+                        // Panes stack in reading order, the first on top, so one added at the end comes in under the
+                        // others as they make room, and one that leaves goes under those taking its place.
+                        .zIndex(-Double(facets.panes.firstIndex { $0.id == pane.id } ?? 0))
                     }
                     // The bar in the gap beside the pane the dragged one would go before or after.
                     if let insertion, let frame = frames[insertion.target] {
@@ -46,6 +50,7 @@ struct ContentView: View {
                             .frame(width: 4, height: frame.height)
                             .offset(x: (insertion.after ? frame.maxX + Self.paneSpacing / 2 : frame.minX - Self.paneSpacing / 2) - 2, y: frame.minY)
                             .allowsHitTesting(false)
+                            .transition(.opacity)
                             .zIndex(1)
                     }
                     // Held by its handle: the card hangs from the pointer, centred under it.
@@ -59,13 +64,18 @@ struct ContentView: View {
                             }
                             .offset(x: dragLocation.x, y: dragLocation.y)
                             .allowsHitTesting(false)
+                            .transition(Motion.settle)
                             .zIndex(2)
                     }
                 }
                 .pointerStyle(dragged == nil ? nil : .grabActive)
                 .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
                 .coordinateSpace(.named(PaneView.dragSpace))
-                .animation(.smooth, value: facets.panes.map(\.id))
+                // Panes move to their new places when the set, the order or a screen changes, or Zoom to Fit; never while
+                // the window is resized, which follows the pointer.
+                .animation(Motion.layout, value: facets.panes.map(\.id))
+                .animation(Motion.layout, value: facets.panes.map(\.screen))
+                .animation(Motion.layout, value: facets.zoomToFit)
                 .padding(Self.padding)
                 .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .top)
             }
@@ -80,12 +90,15 @@ struct ContentView: View {
                         Button("Add Default Devices", action: facets.addDefaultDevices)
                             .disabled(DeviceDefaults.devices.isEmpty)
                     }
+                    .transition(.opacity)
                 }
             }
+            .animation(Motion.quick, value: facets.panes.isEmpty)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if facets.showsConsole {
                 ConsoleDock()
+                    .transition(Motion.rise)
             }
         }
         .background(Color(nsColor: .underPageBackgroundColor))
@@ -127,7 +140,7 @@ struct ContentView: View {
                     Label("Sync Scrolling", systemImage: "arrow.up.and.down.text.horizontal")
                 }
                 .help("Sync Scrolling")
-                Toggle(isOn: $facets.showsConsole) {
+                Toggle(isOn: $facets.showsConsole.animation(Motion.layout)) {
                     Label("Console", systemImage: "terminal")
                 }
                 .help(facets.showsConsole ? "Hide Console" : "Show Console")
@@ -164,29 +177,36 @@ struct ContentView: View {
 
     /// Over another pane, the dragged one would go before it (the pointer on its left half) or after it (the right
     /// half). A spot that leaves the order as it is shows nothing.
+    /// The preview follows the pointer exactly; only lifting the pane and the bar moving between gaps animate.
     private func drag(_ id: Pane.ID, to location: CGPoint, frames: [Pane.ID: CGRect]) {
-        dragged = id
         dragLocation = location
-        guard let (target, frame) = frames.first(where: { $0.key != id && $0.value.contains(location) }),
-              let from = facets.panes.firstIndex(where: { $0.id == id }),
-              let to = facets.panes.firstIndex(where: { $0.id == target }) else {
-            insertion = nil
-            return
+        if dragged != id {
+            withAnimation(Motion.quick) { dragged = id }
         }
-        let after = location.x > frame.midX
-        let offset = after ? to + 1 : to
-        insertion = offset == from || offset == from + 1 ? nil : Insertion(target: target, after: after)
+        var next: Insertion?
+        if let (target, frame) = frames.first(where: { $0.key != id && $0.value.contains(location) }),
+           let from = facets.panes.firstIndex(where: { $0.id == id }),
+           let to = facets.panes.firstIndex(where: { $0.id == target }) {
+            let after = location.x > frame.midX
+            let offset = after ? to + 1 : to
+            next = offset == from || offset == from + 1 ? nil : Insertion(target: target, after: after)
+        }
+        if next != insertion {
+            withAnimation(Motion.quick) { insertion = next }
+        }
     }
 
     /// The pane moves once, where the bar showed; dropped anywhere else, it stays.
     private func drop() {
-        if let insertion,
-           let from = facets.panes.firstIndex(where: { $0.id == dragged }),
-           let to = facets.panes.firstIndex(where: { $0.id == insertion.target }) {
-            facets.panes.move(fromOffsets: [from], toOffset: insertion.after ? to + 1 : to)
+        withAnimation(Motion.layout) {
+            if let insertion,
+               let from = facets.panes.firstIndex(where: { $0.id == dragged }),
+               let to = facets.panes.firstIndex(where: { $0.id == insertion.target }) {
+                facets.panes.move(fromOffsets: [from], toOffset: insertion.after ? to + 1 : to)
+            }
+            dragged = nil
+            insertion = nil
         }
-        dragged = nil
-        insertion = nil
     }
 }
 

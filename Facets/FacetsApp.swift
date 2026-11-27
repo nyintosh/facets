@@ -67,7 +67,9 @@ struct FacetsCommands: Commands {
             Toggle("Zoom to Fit", isOn: $facets.zoomToFit)
                 .keyboardShortcut("9")
             Toggle("Sync Scrolling", isOn: $facets.syncScrolling)
-            Button(facets.showsConsole ? "Hide Console" : "Show Console") { facets.showsConsole.toggle() }
+            Button(facets.showsConsole ? "Hide Console" : "Show Console") {
+                withAnimation(Motion.layout) { facets.showsConsole.toggle() }
+            }
                 .keyboardShortcut("c", modifiers: [.command, .option])
             Button("Arrange Panes") { facets.arrangeRequests += 1 }
                 .disabled(facets.panes.count < 2)

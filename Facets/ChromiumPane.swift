@@ -17,6 +17,9 @@ struct ChromiumPane: NSViewRepresentable {
         var touch: Bool?
         var screen: CGSize?
         var zoom: CGFloat?
+        /// The zoom Chromium was last sent, and the redraw at a new zoom waiting for the pane's animation to end.
+        var drawnZoom: CGFloat?
+        var redraw: Task<Void, Never>?
         var loaded: URL?
 
         init(facets: Facets, paneID: Pane.ID) {
@@ -108,7 +111,19 @@ struct ChromiumPane: NSViewRepresentable {
         if coordinator.screen != pane.screen || coordinator.zoom != zoom {
             coordinator.screen = pane.screen
             coordinator.zoom = zoom
-            emulateScreen(of: device, in: view)
+            coordinator.redraw?.cancel()
+            if context.transaction.animation != nil, let drawnZoom = coordinator.drawnZoom {
+                // While the pane animates, Chromium's last drawing scales with it (`drawnSize`): a new screen lays the
+                // page out at once at the zoom it has, and the new zoom is drawn once the pane is in place, sharp.
+                emulateScreen(of: device, zoom: drawnZoom, in: view, coordinator: coordinator)
+                coordinator.redraw = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(Motion.layoutDuration))
+                    guard !Task.isCancelled else { return }
+                    emulateScreen(of: device, zoom: zoom, in: view, coordinator: coordinator)
+                }
+            } else {
+                emulateScreen(of: device, zoom: zoom, in: view, coordinator: coordinator)
+            }
         }
         if let url, coordinator.loaded != url {
             coordinator.loaded = url
@@ -133,8 +148,11 @@ struct ChromiumPane: NSViewRepresentable {
         view.sendDevToolsMethod("Emulation.setEmitTouchEventsForMouse", params: ["enabled": pane.usesTouch, "configuration": device.mobile ? "mobile" : "desktop"])
     }
 
-    private func emulateScreen(of device: Device, in view: ChromiumView) {
+    /// The page lays out at the device's screen and Chromium draws it at `zoom`; once Chromium has it, the view knows
+    /// the size of the drawing.
+    private func emulateScreen(of device: Device, zoom: CGFloat, in view: ChromiumView, coordinator: Coordinator) {
         let screen = pane.screen
+        coordinator.drawnZoom = zoom
         view.sendDevToolsMethod("Emulation.setDeviceMetricsOverride", params: [
             "width": Int(screen.width),
             "height": Int(screen.height),
@@ -147,6 +165,8 @@ struct ChromiumPane: NSViewRepresentable {
                 "type": screen.width > screen.height ? "landscapePrimary" : "portraitPrimary",
                 "angle": pane.landscape ? 90 : 0,
             ],
-        ])
+        ], reply: { _, _ in
+            view.drawnSize = CGSize(width: screen.width * zoom, height: screen.height * zoom)
+        })
     }
 }

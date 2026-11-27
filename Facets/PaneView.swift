@@ -46,8 +46,10 @@ struct PaneView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.background)
+                        .transition(.opacity)
                     }
                 }
+                .animation(Motion.quick, value: facets.loadErrors[pane.id])
                 .frame(width: screen.width * zoom, height: screen.height * zoom)
                 .opacity(dragging ? 0.35 : 1)
                 .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
@@ -73,19 +75,27 @@ struct PaneView: View {
 
     @ViewBuilder private var page: some View {
         let engine = Device.named(pane.device).map { Identity.of($0, pane.browser).engine }
-        if facets.url == nil {
-            blueprint
-        } else {
-            switch engine {
-            case .chromium where Chromium.isRunning:
-                ChromiumPane(pane: pane, url: facets.url, zoom: zoom, facets: facets)
-            case .chromium:
-                ContentUnavailableView("Chromium Couldn’t Start", systemImage: "exclamationmark.triangle", description: Text("Quit Facets and open it again to use \(pane.browser)."))
-                    .background(.background)
-            case .webKit, nil:
-                WebPane(pane: pane, url: facets.url, facets: facets)
+        // Opening or closing a site fades between the blueprint and the page.
+        Group {
+            if facets.url == nil {
+                blueprint
+                    .transition(.opacity)
+            } else {
+                Group {
+                    switch engine {
+                    case .chromium where Chromium.isRunning:
+                        ChromiumPane(pane: pane, url: facets.url, zoom: zoom, facets: facets)
+                    case .chromium:
+                        ContentUnavailableView("Chromium Couldn’t Start", systemImage: "exclamationmark.triangle", description: Text("Quit Facets and open it again to use \(pane.browser)."))
+                            .background(.background)
+                    case .webKit, nil:
+                        WebPane(pane: pane, url: facets.url, facets: facets)
+                    }
+                }
+                .transition(.opacity)
             }
         }
+        .animation(Motion.quick, value: facets.url == nil)
     }
 
     /// Before a site is open, the screen as a blueprint: a faint dotted grid, its size large in the middle, and the
@@ -186,24 +196,30 @@ struct PaneView: View {
     /// The error count: the red symbol, then the number in the bar's own type. It opens the console on this device.
     @ViewBuilder private var errorCount: some View {
         let errors = facets.consoles[pane.id]?.count { $0.level == .error } ?? 0
-        if errors > 0 {
-            Button {
-                facets.showConsole(for: pane.id)
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "xmark.octagon.fill")
-                        .imageScale(.small)
-                        .foregroundStyle(.red)
-                    Text(errors, format: .number)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+        Group {
+            if errors > 0 {
+                Button {
+                    withAnimation(Motion.layout) { facets.showConsole(for: pane.id) }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "xmark.octagon.fill")
+                            .imageScale(.small)
+                            .foregroundStyle(.red)
+                        Text(errors, format: .number)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText(value: Double(errors)))
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
+                .buttonStyle(.borderless)
+                .pointerStyle(.link)
+                .help(errors == 1 ? "1 Error — Show in Console" : "\(errors) Errors — Show in Console")
+                .transition(.opacity)
             }
-            .buttonStyle(.borderless)
-            .pointerStyle(.link)
-            .help(errors == 1 ? "1 Error — Show in Console" : "\(errors) Errors — Show in Console")
         }
+        // Errors arrive from the page, outside any animation; the count rolls and the badge fades on its own.
+        .animation(Motion.quick, value: errors)
     }
 
     private func deviceButtons(_ device: Device?) -> some View {
@@ -213,7 +229,7 @@ struct PaneView: View {
             }
             .disabled(!canInspect)
             iconButton(pane.usesTouch ? "Turn Off Touch" : "Turn On Touch", symbol: "hand.tap") {
-                pane.touchInput = !pane.usesTouch
+                withAnimation(Motion.quick) { pane.touchInput = !pane.usesTouch }
             }
             .foregroundStyle(pane.usesTouch ? Color.accentColor : .secondary)
             if let device, device.simulator != nil {
@@ -222,10 +238,12 @@ struct PaneView: View {
                         .controlSize(.small)
                         .frame(width: Self.buttonSize, height: Self.buttonSize)
                         .help("Opening in Simulator…")
+                        .transition(.opacity)
                 } else {
                     iconButton("Open in Simulator", symbol: "arrow.up.forward.app") {
                         openInSimulator(device)
                     }
+                    .transition(.opacity)
                 }
             }
             if device?.touch == true {
@@ -260,7 +278,7 @@ struct PaneView: View {
             }
             .disabled(!canInspect)
             Button(pane.usesTouch ? "Turn Off Touch" : "Turn On Touch") {
-                pane.touchInput = !pane.usesTouch
+                withAnimation(Motion.quick) { pane.touchInput = !pane.usesTouch }
             }
             if let device, device.simulator != nil {
                 Button(openingSimulator ? "Opening in Simulator…" : "Open in Simulator") {
@@ -296,14 +314,14 @@ struct PaneView: View {
     }
 
     private func openInSimulator(_ device: Device) {
-        openingSimulator = true
+        withAnimation(Motion.quick) { openingSimulator = true }
         Task {
             do {
                 facets.simulators.insert(try await Simulator.open(device, url: facets.url))
             } catch {
                 simulatorFailure = error.localizedDescription
             }
-            openingSimulator = false
+            withAnimation(Motion.quick) { openingSimulator = false }
         }
     }
 

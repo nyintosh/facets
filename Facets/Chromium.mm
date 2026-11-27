@@ -413,6 +413,7 @@ class Client : public CefClient,
     CefRefPtr<Client> _client;
     CefRefPtr<CefBrowser> _browser;
     CefRefPtr<CefRegistration> _devToolsObserver;
+    NSView *_browserView;
     BOOL _ready;
     NSMutableArray<NSData *> *_pendingMessages;
     NSMutableDictionary<NSNumber *, void (^)(BOOL, NSString *)> *_replies;
@@ -459,9 +460,30 @@ class Client : public CefClient,
     }
     _browser = browser;
     _devToolsObserver = browser->GetHost()->AddDevToolsMessageObserver(_client);
-    NSView *view = (__bridge NSView *)browser->GetHost()->GetWindowHandle();
-    view.frame = self.bounds;
-    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _browserView = (__bridge NSView *)browser->GetHost()->GetWindowHandle();
+    self.needsLayout = YES;
+}
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+- (void)setDrawnSize:(NSSize)drawnSize {
+    _drawnSize = drawnSize;
+    self.needsLayout = YES;
+}
+
+- (void)layout {
+    [super layout];
+    NSSize size = self.frame.size;
+    if (_drawnSize.width <= 0 || _drawnSize.height <= 0 || size.width <= 0 || size.height <= 0) {
+        [self setBoundsSize:size];
+        _browserView.frame = self.bounds;
+        return;
+    }
+    CGFloat scale = MIN(size.width / _drawnSize.width, size.height / _drawnSize.height);
+    [self setBoundsSize:NSMakeSize(size.width / scale, size.height / scale)];
+    _browserView.frame = NSMakeRect(0, 0, _drawnSize.width, _drawnSize.height);
 }
 
 - (void)pageLoaded {

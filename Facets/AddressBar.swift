@@ -17,6 +17,14 @@ struct AddressBar: View {
     let windowWidth: CGFloat
     @State private var text = ""
     @State private var editing = false
+    /// The loading line's length and opacity. It lags the panes' progress so it can finish as Safari's does: run to
+    /// the end, then fade, after the last pane has loaded.
+    @State private var shownProgress: Double?
+    @State private var progressOpacity = 1.0
+    /// The line is running to the end or fading after a load finished.
+    @State private var finishing = false
+    /// Counts loads, so a fade that finishes after a new load started leaves that load's line alone.
+    @State private var loads = 0
 
     private static let widths: ClosedRange<CGFloat> = 280...640
     /// What the toolbar holds on each side of the field (window buttons and Back/Forward, or + and the buttons beside
@@ -50,41 +58,51 @@ struct AddressBar: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
+                        .transition(.opacity)
                 }
                 Spacer()
                 if !editing && facets.url != nil {
-                    if facets.loadProgress.isEmpty {
-                        Button("Reload All Panes", systemImage: "arrow.clockwise", action: facets.reload)
-                            .help("Reload All Panes")
-                    } else {
-                        Button("Stop", systemImage: "xmark", action: facets.stopLoading)
-                            .help("Stop")
+                    // One button whose symbol turns between Reload and Stop.
+                    Button(loading ? "Stop" : "Reload All Panes", systemImage: loading ? "xmark" : "arrow.clockwise") {
+                        if loading {
+                            facets.stopLoading()
+                        } else {
+                            facets.reload()
+                        }
                     }
+                        .contentTransition(.symbolEffect(.replace))
+                        .help(loading ? "Stop" : "Reload All Panes")
+                        .transition(.opacity)
                     Button("Close Page", systemImage: "xmark.circle.fill") { facets.url = nil }
                         .foregroundStyle(.secondary)
                         .help("Close Page")
+                        .transition(.opacity)
                 }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .padding(.horizontal, 10)
+            .animation(Motion.quick, value: editing)
+            .animation(Motion.quick, value: facets.url == nil)
+            .animation(Motion.quick, value: loading)
         }
         .font(.system(size: 13))
         .frame(height: Self.height)
         // Progress: a thin line along the inside of the field's bottom edge, growing from the left.
         .overlay(alignment: .bottomLeading) {
-            if let slowest = facets.loadProgress.values.min() {
+            if let shownProgress {
                 GeometryReader { geometry in
                     let track = geometry.size.width - Self.progressInset * 2
                     Capsule()
                         .fill(.tint)
-                        .frame(width: max(track * slowest, Self.progressHeight * 2), height: Self.progressHeight)
+                        .frame(width: max(track * shownProgress, Self.progressHeight * 2), height: Self.progressHeight)
                         .offset(x: Self.progressInset, y: geometry.size.height - Self.progressHeight - Self.progressBottom)
-                        .animation(.easeOut(duration: 0.25), value: slowest)
                 }
+                .opacity(progressOpacity)
                 .allowsHitTesting(false)
             }
         }
+        .onChange(of: facets.loadProgress.values.min()) { _, slowest in follow(slowest) }
         .frame(width: min(max(windowWidth - Self.toolbarSide * 2, Self.widths.lowerBound), Self.widths.upperBound))
         .onChange(of: facets.url) { showAddress(editing: editing) }
         .onChange(of: showsFullAddress) { showAddress(editing: editing) }
@@ -92,6 +110,41 @@ struct AddressBar: View {
     }
 
     /// Takes the editing state as it is now; the state property may not have caught up inside the field's callbacks.
+    private var loading: Bool {
+        !facets.loadProgress.isEmpty
+    }
+
+    private func follow(_ slowest: Double?) {
+        if let slowest {
+            if shownProgress == nil || finishing {
+                // A new load: the line starts again from where this load is, at full strength.
+                loads += 1
+                finishing = false
+                shownProgress = slowest
+                progressOpacity = 1
+            } else {
+                withAnimation(.easeOut(duration: 0.25)) { shownProgress = slowest }
+            }
+            return
+        }
+        guard shownProgress != nil else { return }
+        let load = loads
+        finishing = true
+        withAnimation(.easeOut(duration: 0.2)) {
+            shownProgress = 1
+        } completion: {
+            guard load == loads else { return }
+            withAnimation(.easeOut(duration: 0.3)) {
+                progressOpacity = 0
+            } completion: {
+                guard load == loads else { return }
+                shownProgress = nil
+                progressOpacity = 1
+                finishing = false
+            }
+        }
+    }
+
     private func showAddress(editing: Bool) {
         text = editing || showsFullAddress ? (facets.url?.absoluteString ?? "") : (facets.siteName ?? "")
     }

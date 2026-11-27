@@ -49,6 +49,9 @@ NS_SWIFT_UI_ACTOR
 /// Opens Chrome DevTools for this browser in a window of its own, titled `devToolsTitle`.
 - (void)showDevTools;
 @property (nonatomic, copy, nullable) NSString *devToolsTitle;
+/// The size Chromium last drew the page at: its screen at the zoom it was last sent. When the view's size differs, as
+/// while it animates to a new one, that drawing is scaled uniformly to fit, from the top left, until Chromium redraws.
+@property (nonatomic) NSSize drawnSize;
 - (void)goBack;
 - (void)goForward;
 - (void)reload;

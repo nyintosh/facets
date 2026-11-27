@@ -35,6 +35,7 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 - `NSAllowsArbitraryLoadsInWebContent` lets WebKit panes open `http` sites.
 - WebKit has no public way for an app to open Web Inspector. Facets turns on the `developerExtrasEnabled` preference before the web view is made and calls `show` on its `_inspector`; without the preference `show` does nothing.
 - Anything Facets puts in a page must not change what an inspector shows of the site: the touch cursor is an adopted stylesheet, not a `<style>` element, and is there only while Touch is on.
+- Motion lives in `Facets/Motion.swift`: springs with no bounce, quick for changes in place and longer when panes move; with Reduce Motion, panes jump and things fade. Window resizing is never animated. While a pane animates to a new size its page is scaled uniformly as a picture of itself: WebKit through the view's bounds, Chromium by keeping its last drawing (`ChromiumView.drawnSize`, set when Chromium confirms a zoom) and sending the new zoom once the pane is in place, so Chromium never redraws every frame.
 - WebKit doesn't draw content in a window that's fully covered, so screenshots of a window opened in the background come out blank.
 - Mobile Safari opens each page the app sends to a simulator as it would a link from another app. Right after a first boot it takes a while longer than the boot to accept a URL, so the first one is retried.
 - Not sandboxed: the app runs `xcrun simctl`.

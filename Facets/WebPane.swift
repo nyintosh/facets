@@ -20,10 +20,13 @@ final class ScaledWebView: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// The page lays out at the device's screen and is scaled uniformly to fit, from the top left; at rest the view is
+    /// the screen at the zoom, so it fills it exactly. While the view animates to a new size the page keeps its shape.
     override func layout() {
         super.layout()
-        guard screen.width > 0, screen.height > 0 else { return }
-        setBoundsSize(screen)
+        guard screen.width > 0, screen.height > 0, frame.width > 0, frame.height > 0 else { return }
+        let scale = min(frame.width / screen.width, frame.height / screen.height)
+        setBoundsSize(CGSize(width: frame.width / scale, height: frame.height / scale))
         webView.frame = CGRect(origin: .zero, size: screen)
     }
 }
