@@ -7,6 +7,8 @@ struct ChromiumPane: NSViewRepresentable {
     let pane: Pane
     let url: URL?
     let zoom: CGFloat
+    /// The language the page is told its visitor reads, from Conditions; the Mac's own when nil.
+    let language: String?
     let facets: Facets
 
     final class Coordinator {
@@ -15,6 +17,7 @@ struct ChromiumPane: NSViewRepresentable {
         var device: String?
         var browser: String?
         var touch: Bool?
+        var language: String?
         var screen: CGSize?
         var zoom: CGFloat?
         /// The zoom Chromium was last sent, and the redraw at a new zoom waiting for the pane's animation to end.
@@ -124,6 +127,11 @@ struct ChromiumPane: NSViewRepresentable {
             coordinator.loaded = nil
             coordinator.touch = nil
         }
+        // The language goes with the identity; a change takes effect in the page that's open.
+        if coordinator.language != language {
+            coordinator.language = language
+            emulateIdentity(of: device, in: view)
+        }
         // Touch switches in the page that's open, without a reload.
         if coordinator.touch != pane.usesTouch {
             coordinator.touch = pane.usesTouch
@@ -164,6 +172,8 @@ struct ChromiumPane: NSViewRepresentable {
         view.sendDevToolsMethod("Emulation.setScrollbarsHidden", params: ["hidden": device.mobile])
         var userAgent: [String: Any] = ["userAgent": identity.userAgent, "platform": identity.platform]
         userAgent["userAgentMetadata"] = identity.hints
+        // Always sent: left out, Chromium would keep the last language it was given.
+        userAgent["acceptLanguage"] = language ?? Locale.preferredLanguages.joined(separator: ",")
         view.sendDevToolsMethod("Emulation.setUserAgentOverride", params: userAgent)
     }
 

@@ -84,6 +84,8 @@ final class Facets {
             // WebKit has no way to take a page offline.
             if conditions.network == .offline, oldValue.network != .offline, !webViews.isEmpty {
                 notice = "Offline applies to Chromium devices; Safari devices stay online"
+            } else if conditions.region != .system, oldValue.region != conditions.region, !webViews.isEmpty {
+                notice = "\(conditions.region.rawValue) applies to Chromium devices; Safari devices keep this Mac’s"
             }
         }
     }

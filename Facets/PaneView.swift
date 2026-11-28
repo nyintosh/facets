@@ -96,7 +96,7 @@ struct PaneView: View {
                 Group {
                     switch engine {
                     case .chromium where Chromium.isRunning:
-                        ChromiumPane(pane: pane, url: facets.url, zoom: zoom, facets: facets)
+                        ChromiumPane(pane: pane, url: facets.url, zoom: zoom, language: facets.conditions.region.place?.locale, facets: facets)
                     case .chromium:
                         ContentUnavailableView("Chromium Couldn’t Start", systemImage: "exclamationmark.triangle", description: Text("Quit Facets and open it again to use \(pane.browser)."))
                             .background(.background)

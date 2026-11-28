@@ -33,9 +33,39 @@ struct Conditions: Equatable {
         }
     }
 
+    /// A place a page can be told it's in: its language, its clock and where it is, as a visitor there would have
+    /// them. Chromium devices only; WebKit has no way to set any of the three.
+    enum Region: String, CaseIterable, Identifiable {
+        case system = "This Mac"
+        case newYork = "New York"
+        case london = "London"
+        case berlin = "Berlin"
+        case dubai = "Dubai"
+        case bangkok = "Bangkok"
+        case tokyo = "Tokyo"
+        case sydney = "Sydney"
+
+        var id: Self { self }
+
+        /// The language tag, the time zone, and the latitude and longitude; nil leaves the Mac's own.
+        var place: (locale: String, timeZone: String, latitude: Double, longitude: Double)? {
+            switch self {
+            case .system: nil
+            case .newYork: ("en-US", "America/New_York", 40.7128, -74.0060)
+            case .london: ("en-GB", "Europe/London", 51.5074, -0.1278)
+            case .berlin: ("de-DE", "Europe/Berlin", 52.5200, 13.4050)
+            case .dubai: ("ar-AE", "Asia/Dubai", 25.2048, 55.2708)
+            case .bangkok: ("th-TH", "Asia/Bangkok", 13.7563, 100.5018)
+            case .tokyo: ("ja-JP", "Asia/Tokyo", 35.6762, 139.6503)
+            case .sydney: ("en-AU", "Australia/Sydney", -33.8688, 151.2093)
+            }
+        }
+    }
+
     var appearance = Appearance.system
     var reducedMotion = false
     var network = Network.full
+    var region = Region.system
 
     var isDefault: Bool {
         self == Conditions()
@@ -56,6 +86,9 @@ struct ConditionsMenuItems: View {
             ForEach(Conditions.Network.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.inline)
+        Picker("Language, Time Zone and Location", selection: $facets.conditions.region) {
+            ForEach(Conditions.Region.allCases) { Text($0.rawValue).tag($0) }
+        }
         Divider()
         Button("Reset Conditions") { facets.conditions = Conditions() }
             .disabled(facets.conditions.isDefault)
@@ -78,6 +111,17 @@ extension Facets {
                 "downloadThroughput": limits.map { $0.down } ?? -1,
                 "uploadThroughput": limits.map { $0.up } ?? -1,
             ])
+            // With no values, each override is lifted.
+            let place = conditions.region.place
+            view.sendDevToolsMethod("Emulation.setLocaleOverride", params: place.map { ["locale": $0.locale] } ?? [:])
+            view.sendDevToolsMethod("Emulation.setTimezoneOverride", params: ["timezoneId": place?.timeZone ?? ""])
+            if let place {
+                view.sendDevToolsMethod("Emulation.setGeolocationOverride", params: ["latitude": place.latitude, "longitude": place.longitude, "accuracy": 50])
+                // A page asking for the location gets it without a prompt nobody could answer here.
+                view.sendDevToolsMethod("Browser.grantPermissions", params: ["permissions": ["geolocation"]])
+            } else {
+                view.sendDevToolsMethod("Emulation.clearGeolocationOverride", params: [:])
+            }
         } else if let webView = webViews[pane] {
             // A web view's own appearance is what its page sees as the colour scheme.
             switch conditions.appearance {
