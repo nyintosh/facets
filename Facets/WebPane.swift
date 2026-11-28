@@ -139,6 +139,7 @@ struct WebPane: NSViewRepresentable {
             webView.observe(\.isLoading) { webView, _ in MainActor.assumeIsolated { report(webView) } },
             webView.observe(\.canGoBack) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
             webView.observe(\.canGoForward) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
+            webView.observe(\.title) { [facets] webView, _ in MainActor.assumeIsolated { facets.titleChanged(webView.title ?? "") } },
         ]
         let view = ScaledWebView(webView: webView)
         update(view, context: context)

@@ -31,6 +31,7 @@ final class Facets {
         didSet {
             save()
             if let url, url != oldValue {
+                history.visited(url)
                 Simulator.follow(url, in: simulators)
             }
         }
@@ -44,6 +45,10 @@ final class Facets {
     var consoleDevice: Pane.ID?
     /// The simulators opened from panes, which follow the page the panes show.
     var simulators: Set<String> = []
+    /// The pages this window has shown, for the History menu and window.
+    let history = History(file: URL.applicationSupportDirectory.appending(path: "Facets/History.json"))
+    /// Counts History › Clear History requests; the window asks how much to clear on each one.
+    var clearHistoryRequests = 0
 
     /// Counts File › Open Location requests; the address field takes focus on each one.
     var addressRequests = 0
@@ -165,6 +170,13 @@ final class Facets {
     func historyChanged(_ pane: Pane.ID, canGoBack: Bool, canGoForward: Bool) {
         if canGoBack { panesWithBack.insert(pane) } else { panesWithBack.remove(pane) }
         if canGoForward { panesWithForward.insert(pane) } else { panesWithForward.remove(pane) }
+    }
+
+    /// A pane's page reported its title; the site's place in the history takes it.
+    func titleChanged(_ title: String) {
+        if let url {
+            history.titled(url, title)
+        }
     }
 
     /// What a pane's page script reports.

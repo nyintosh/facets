@@ -5,7 +5,8 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 ## How the parts fit
 
 - `Facets/FacetsApp.swift`: the app delegate starts Chromium before launch and stops it after the last browser closes; every toolbar action is also a menu bar command; Settings is a `Settings` scene (`SettingsView.swift`).
-- `Facets/Facets.swift`: the window's state, an `@Observable`. The site, the panes, Zoom to Fit, Sync Scrolling and whether the console shows are saved as JSON under the `facets` UserDefaults key (fields added later are optional, so older data still loads). Per-pane state that lives only while the app runs: the browsers, load progress, load errors, consoles and history.
+- `Facets/Facets.swift`: the window's state, an `@Observable`. The site, the panes, Zoom to Fit, Sync Scrolling and whether the console shows are saved as JSON under the `facets` UserDefaults key (fields added later are optional, so older data still loads). Per-pane state that lives only while the app runs: the browsers, load progress, load errors, consoles and whether each can go back or forward.
+- `Facets/History.swift`: the pages the window has shown, newest first, saved as JSON in Application Support. A page is recorded when the site changes, so Back and Forward add nothing; its title comes from whichever pane reports one. `HistoryView.swift` has the History window, the History menu's pages and Clear History.
 - `Facets/Device.swift`: the presets (screen in points, pixel ratio, touch, a foldable's open screen, the simulator device type) and `Identity.of(device, browser)`, which gives the engine, user agent, `navigator.platform` and client hints a browser sends on that device.
 - `Facets/ContentView.swift`: the toolbar and the panes. `Bento.swift` places them: every page at one shared zoom, found by binary search, each pane as high and then as far left as it fits (a skyline packer); Arrange Panes picks the order that packs tightest. A pane is dragged by the tab on its bar; nothing moves until the drop.
 - `Facets/PaneView.swift`: a pane's bar, its page, the blueprint shown before a site is open, and the load error. The bar takes the first of a fixed ladder of rows that fits its width.
@@ -18,7 +19,7 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 - `Facets/LoadError.swift`: each engine's network errors, worded the same way.
 - `Facets/Simulator.swift`: Open in Simulator, through `xcrun simctl`.
 - `FacetsHelper/`: CEF's helper processes. One `main.cc` builds the five helper apps (plain, Alerts, GPU, Plugin, Renderer).
-- `tools/`: `fetch-cef.sh` downloads the pinned CEF build into `Vendor/` and checks its SHA-1; `embed-cef.sh` is the build phase that copies it into the app; `check-bento.sh` runs `Tests/BentoCheck.swift`.
+- `tools/`: `fetch-cef.sh` downloads the pinned CEF build into `Vendor/` and checks its SHA-1; `embed-cef.sh` is the build phase that copies it into the app; `check-bento.sh` runs `Tests/BentoCheck.swift` and `check-history.sh` runs `Tests/HistoryCheck.swift`.
 
 ## Facts that are easy to get wrong
 

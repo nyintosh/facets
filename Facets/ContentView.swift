@@ -5,6 +5,7 @@ struct ContentView: View {
     /// The space the panes have, for Arrange Panes.
     @State private var room = CGSize.zero
     @State private var windowWidth: CGFloat = 0
+    @State private var clearingHistory = false
     /// The pane being dragged by its handle, where the pointer is (its preview follows it), and where the pane goes
     /// if it's dropped there. Nothing else moves until the drop.
     @State private var dragged: Pane.ID?
@@ -147,6 +148,8 @@ struct ContentView: View {
             }
         }
         .onChange(of: facets.arrangeRequests) { arrange() }
+        .onChange(of: facets.clearHistoryRequests) { clearingHistory = true }
+        .sheet(isPresented: $clearingHistory) { ClearHistorySheet() }
     }
 
     private func room(in size: CGSize) -> CGSize {

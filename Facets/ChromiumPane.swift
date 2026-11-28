@@ -36,8 +36,15 @@ struct ChromiumPane: NSViewRepresentable {
         view.historyChanged = { [facets, id = pane.id] canGoBack, canGoForward in
             facets.historyChanged(id, canGoBack: canGoBack, canGoForward: canGoForward)
         }
-        view.loadingChanged = { [facets, id = pane.id] progress, loading in
+        view.loadingChanged = { [facets, id = pane.id, weak view] progress, loading in
             facets.loadingChanged(id, progress: progress, loading: loading)
+            if !loading {
+                // The loaded page's title, for the history.
+                view?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": "document.title"]) { _, result in
+                    let reply = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any]
+                    facets.titleChanged((reply?["result"] as? [String: Any])?["value"] as? String ?? "")
+                }
+            }
         }
         // A page the person opens here opens in every pane; this pane already has it.
         view.userNavigated = { [coordinator = context.coordinator] url in

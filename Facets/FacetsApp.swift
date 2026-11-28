@@ -3,16 +3,25 @@ import SwiftUI
 @main
 struct FacetsApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    static let windowID = "main"
+
     @State private var facets = Facets()
 
     var body: some Scene {
-        Window("Facets", id: "main") {
+        Window("Facets", id: Self.windowID) {
             ContentView()
                 .environment(facets)
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 1440, height: 900)
         .commands { FacetsCommands(facets: facets) }
+
+        Window("History", id: HistoryView.windowID) {
+            HistoryView()
+                .environment(facets)
+                .frame(minWidth: 560, minHeight: 320)
+        }
+        .defaultSize(width: 820, height: 560)
 
         Settings {
             SettingsView()
@@ -82,6 +91,8 @@ struct FacetsCommands: Commands {
             Button("Forward", action: facets.goForward)
                 .keyboardShortcut("]")
                 .disabled(facets.panesWithForward.isEmpty)
+            Divider()
+            HistoryMenuItems(facets: facets)
         }
     }
 }
