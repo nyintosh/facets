@@ -8,7 +8,8 @@ enum AddressField {
 
 /// The toolbar's address field: it shows the site, centred, until it's clicked or ⌘L, then the full address, all
 /// selected; when editing ends, the site slides back to the centre, as in Safari. Return opens it, Esc puts the
-/// address back. While pages load, a thin line along the field's bottom edge shows the slowest pane's progress, and its
+/// address back. While typing, the pages opened before are suggested under the field and the best one completes the
+/// text. While pages load, a thin line along the field's bottom edge shows the slowest pane's progress, and its
 /// button stops them; otherwise the button reloads every pane. Beside it, Close Page closes the site and the panes show their blueprints again.
 struct AddressBar: View {
     @Environment(Facets.self) private var facets
@@ -31,11 +32,11 @@ struct AddressBar: View {
     /// it), measured, with a gap; the field stays centred between them.
     private static let toolbarSide: CGFloat = 190
 
-    private static let height: CGFloat = 30
+    fileprivate static let height: CGFloat = 30
     /// Room on each side of the text for Reload and Close Page; the same on both sides keeps the site centred.
     private static let sideRoom: CGFloat = 50
     /// While typing, the buttons are hidden and the text starts just after the magnifier.
-    private static let editingSideRoom: CGFloat = 28
+    fileprivate static let editingSideRoom: CGFloat = 28
     /// The site sliding back to the centre when editing ends, timed from Safari's.
     private static let recentre = Animation.smooth(duration: 0.35)
     // The progress line: its thickness and its inset from the field's sides and bottom.
@@ -58,7 +59,7 @@ struct AddressBar: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 
-            AddressTextField(text: $text, fullAddress: facets.url?.absoluteString ?? "", shown: editing, focusRequests: facets.addressRequests) { editing in
+            AddressTextField(text: $text, fullAddress: facets.url?.absoluteString ?? "", shown: editing, history: facets.history, focusRequests: facets.addressRequests) { editing in
                 self.editing = editing
                 showAddress(editing: editing)
             } submit: {
@@ -176,6 +177,7 @@ private struct AddressTextField: NSViewRepresentable {
     let fullAddress: String
     /// Clear at rest, so the site under it shows; it still takes the click that starts editing.
     let shown: Bool
+    let history: History
     /// File › Open Location requests; each new one focuses the field.
     let focusRequests: Int
     let editingChanged: (Bool) -> Void
@@ -200,6 +202,9 @@ private struct AddressTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: AddressTextField
         var focusRequests: Int
+        let suggestions = AddressSuggestions()
+        /// The last key deleted text, so the text isn't completed again straight after.
+        var deleting = false
 
         init(_ parent: AddressTextField) {
             self.parent = parent
@@ -207,12 +212,31 @@ private struct AddressTextField: NSViewRepresentable {
         }
 
         func controlTextDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSTextField {
-                parent.text = field.stringValue
+            guard let field = notification.object as? NSTextField, let window = field.window else { return }
+            let typed = field.stringValue
+            var text = typed
+            // The best page completes what's typed, the added part selected so the next key replaces it; not while
+            // deleting, nor while an input method is composing.
+            if !deleting, let editor = field.currentEditor() as? NSTextView, !editor.hasMarkedText(), let completion = parent.history.completion(for: typed) {
+                text = typed + completion.dropFirst(typed.count)
+                editor.string = text
+                editor.selectedRange = NSRange(location: (typed as NSString).length, length: (text as NSString).length - (typed as NSString).length)
             }
+            deleting = false
+            parent.text = text
+            // Under the field's capsule, which is wider than the field by the room on its sides.
+            let frame = field.convert(field.bounds, to: nil)
+            let capsule = NSRect(x: frame.minX - AddressBar.editingSideRoom, y: frame.midY - AddressBar.height / 2, width: frame.width + AddressBar.editingSideRoom * 2, height: AddressBar.height)
+            suggestions.choose = { [weak self, weak field] visit in
+                self?.parent.text = visit.url.absoluteString
+                self?.parent.submit()
+                field?.window?.makeFirstResponder(nil)
+            }
+            suggestions.show(parent.history.suggestions(for: typed), under: capsule, in: window)
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
+            suggestions.hide()
             parent.editingChanged(false)
         }
 
@@ -221,8 +245,20 @@ private struct AddressTextField: NSViewRepresentable {
             case #selector(NSResponder.insertNewline(_:)):
                 parent.submit()
             case #selector(NSResponder.cancelOperation(_:)):
+                // Like Safari, Esc first closes the suggestions, then puts the address back.
+                if suggestions.isShown {
+                    suggestions.hide()
+                    return true
+                }
                 parent.cancel()
+            case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+                // The arrow keys move through the suggestions; the field shows the selected page's address.
+                guard suggestions.isShown, let visit = suggestions.move(by: selector == #selector(NSResponder.moveDown(_:)) ? 1 : -1) else { return false }
+                textView.string = visit.url.absoluteString
+                parent.text = visit.url.absoluteString
+                return true
             default:
+                deleting = NSStringFromSelector(selector).hasPrefix("delete")
                 return false
             }
             control.window?.makeFirstResponder(nil)

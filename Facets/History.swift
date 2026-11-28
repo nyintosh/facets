@@ -73,6 +73,51 @@ final class History {
         }
     }
 
+    /// The pages to offer for text typed in the address field, each once: those whose address starts with the text
+    /// first, then the most visited, then the newest.
+    func suggestions(for text: String, limit: Int = 6) -> [Visit] {
+        let typed = text.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !typed.isEmpty else { return [] }
+        var pages: [URL: (visit: Visit, count: Int)] = [:]
+        for visit in search(typed) {
+            // Newest first, so the first visit seen for a page is the one kept.
+            pages[visit.url] = (pages[visit.url]?.visit ?? visit, (pages[visit.url]?.count ?? 0) + 1)
+        }
+        let ranked = pages.values.sorted { a, b in
+            let aStarts = Self.typedForm(a.visit.url).lowercased().hasPrefix(typed)
+            let bStarts = Self.typedForm(b.visit.url).lowercased().hasPrefix(typed)
+            if aStarts != bStarts { return aStarts }
+            if a.count != b.count { return a.count > b.count }
+            return a.visit.date > b.visit.date
+        }
+        return ranked.prefix(limit).map(\.visit)
+    }
+
+    /// What the address field completes the typed text to: the top suggestion's site when its address starts with the
+    /// text, or its whole address once the text is past the site's name.
+    func completion(for text: String) -> String? {
+        guard !text.isEmpty, !text.contains(where: \.isWhitespace), let top = suggestions(for: text, limit: 1).first else { return nil }
+        let form = Self.typedForm(top.url)
+        guard form.lowercased().hasPrefix(text.lowercased()), form.count > text.count else { return nil }
+        let site = String(form.prefix { $0 != "/" })
+        return text.count < site.count ? site : form
+    }
+
+    /// An address as it's typed: without its scheme, a leading "www." or a lone trailing slash.
+    static func typedForm(_ url: URL) -> String {
+        var form = url.absoluteString
+        if let scheme = url.scheme, form.hasPrefix("\(scheme)://") {
+            form.removeFirst(scheme.count + 3)
+        }
+        if form.hasPrefix("www.") {
+            form.removeFirst(4)
+        }
+        if form.hasSuffix("/"), form.firstIndex(of: "/") == form.index(before: form.endIndex) {
+            form.removeLast()
+        }
+        return form
+    }
+
     /// Visits grouped by day, newest day first, each page once per day at its newest visit.
     static func days(_ visits: [Visit], calendar: Calendar = .current) -> [(day: Date, visits: [Visit])] {
         var days: [(day: Date, visits: [Visit])] = []

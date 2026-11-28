@@ -32,6 +32,21 @@ struct HistoryCheck {
         check(days[0].visits.map(\.url) == [b, a], "each page once per day, at its newest visit")
         check(days[1].visits.map(\.url) == [a], "yesterday's visit stays under yesterday")
 
+        // Suggestions: a (twice) and b (twice) so far; c is visited once, most recently.
+        let c = URL(string: "http://localhost:3000/swift")!
+        history.visited(c, at: noon.addingTimeInterval(120))
+        history.visited(b, at: noon.addingTimeInterval(180))
+        check(History.typedForm(a) == "example.com", "typed form drops the scheme and a lone slash")
+        check(History.typedForm(b) == "swift.org/documentation", "typed form keeps the path")
+        check(history.suggestions(for: "swift").map(\.url) == [b, c], "addresses that start with the text come first")
+        check(history.suggestions(for: "exam").map(\.url) == [a], "each page is suggested once")
+        check(history.suggestions(for: " ").isEmpty, "no suggestions for no text")
+        check(history.completion(for: "Sw") == "swift.org", "completes to the site")
+        check(history.completion(for: "swift.org/d") == "swift.org/documentation", "completes the path once past the site")
+        check(history.completion(for: "local") == "localhost:3000", "a local server completes with its port")
+        check(history.completion(for: "doc") == nil, "no completion when the address doesn't start with the text")
+        check(history.completion(for: "example.com") == nil, "nothing to complete when it's all typed")
+
         history.clear(since: noon.addingTimeInterval(-3600))
         check(history.visits.map(\.url) == [a], "clearing since a time keeps older visits")
         history.remove([history.visits[0].id])
