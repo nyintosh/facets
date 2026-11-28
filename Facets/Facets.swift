@@ -116,6 +116,12 @@ final class Facets {
     var pauses: [Pane.ID: Pause] = [:]
     /// The breakpoints, set on every device.
     private(set) var breakpoints: [Breakpoint] = []
+    /// Whether a page also stops where it throws an error nothing catches.
+    var pausesOnExceptions = false {
+        didSet {
+            debuggedPanes.forEach(setPauseOnExceptions)
+        }
+    }
     /// Chromium panes whose debugger is on, and each pane's own id for each breakpoint, for removing it.
     @ObservationIgnored private var debuggedPanes: Set<Pane.ID> = []
     @ObservationIgnored private var breakpointIDs: [Pane.ID: [Breakpoint: String]] = [:]
@@ -328,6 +334,9 @@ final class Facets {
             inspector(pane, send: "Debugger.enable") { _ in }
         }
         breakpoints.forEach { set($0, in: pane) }
+        if pausesOnExceptions {
+            setPauseOnExceptions(in: pane)
+        }
     }
 
     /// Sets a breakpoint on every device, or removes it if it's set.
@@ -352,8 +361,12 @@ final class Facets {
         }
     }
 
+    private func setPauseOnExceptions(in pane: Pane.ID) {
+        inspector(pane, send: "Debugger.setPauseOnExceptions", params: ["state": pausesOnExceptions ? "uncaught" : "none"]) { _ in }
+    }
+
     private func set(_ breakpoint: Breakpoint, in pane: Pane.ID) {
-        inspector(pane, send: "Debugger.setBreakpointByUrl", params: ["url": breakpoint.url, "lineNumber": breakpoint.line]) { [weak self] result in
+        inspector(pane, send: "Debugger.setBreakpointByUrl", params: ["url": breakpoint.url, "lineNumber": breakpoint.line, "columnNumber": breakpoint.column]) { [weak self] result in
             if let id = result?["breakpointId"] as? String, self?.breakpoints.contains(breakpoint) == true {
                 self?.breakpointIDs[pane, default: [:]][breakpoint] = id
             }

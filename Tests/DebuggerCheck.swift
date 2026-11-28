@@ -18,7 +18,7 @@ struct DebuggerCheck {
             ],
         ])
         check(pause?.reason == "breakpoint" && pause?.frames.map(\.function) == ["addItem", "(anonymous)"], "the call stack, innermost first; a nameless function says so")
-        check(pause?.frames[0].line == 41 && pause?.frames[0].scopes == [.init(kind: "local", objectID: "o1"), .init(kind: "global", objectID: "o2")], "a frame has its line and scopes")
+        check(pause?.frames[0].line == 41 && pause?.frames[0].column == 4 && pause?.frames[1].column == 0 && pause?.frames[0].scopes == [.init(kind: "local", objectID: "o1"), .init(kind: "global", objectID: "o2")], "a frame has its line and scopes")
         check(Pause(["reason": "other", "callFrames": []]) == nil, "a pause needs a call stack")
 
         // Chromium names the list `result`; WebKit names it `properties`.

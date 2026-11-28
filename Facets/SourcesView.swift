@@ -8,8 +8,11 @@ struct SourcesView: View {
     let filter: String
 
     @State private var scriptID: String?
-    /// The shown script's lines, once read.
-    @State private var lines: [String] = []
+    /// The shown script's text as read, and as shown: coloured, and tidied or not.
+    @State private var source: String?
+    @State private var text: SourceText?
+    /// Whether the script is shown tidied: one statement to a line. A minified script starts that way.
+    @State private var tidied = false
     /// The call the variables are shown for; the innermost when nil.
     @State private var frameID: String?
     @State private var variables: [ScopeVariable] = []
@@ -56,7 +59,7 @@ struct SourcesView: View {
             VStack(spacing: 0) {
                 controls(paused: pause != nil)
                 Divider()
-                source(script, stoppedAt: frame?.scriptID == scriptID ? frame?.line : nil)
+                source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil)
             }
             if let pause {
                 Divider()
@@ -69,11 +72,23 @@ struct SourcesView: View {
         .onAppear { facets.debug(pane.id) }
         // The source is read when a script is chosen; a stop shows the script it stopped in.
         .task(id: scriptID) {
-            lines = []
+            source = nil
+            text = nil
             guard let scriptID else { return }
             facets.inspector(pane.id, send: "Debugger.getScriptSource", params: ["scriptId": scriptID]) { result in
                 guard self.scriptID == scriptID else { return }
-                lines = (result?["scriptSource"] as? String ?? "").components(separatedBy: "\n")
+                let read = result?["scriptSource"] as? String ?? ""
+                tidied = SourceText.looksMinified(read)
+                source = read
+            }
+        }
+        // Colouring and tidying a large script takes a moment, so it's done off the main thread.
+        .task(id: "\(source?.count ?? -1) \(tidied)") {
+            guard let source else { return }
+            let tidied = tidied
+            let shown = await Task.detached { SourceText(source, tidied: tidied) }.value
+            if !Task.isCancelled {
+                text = shown
             }
         }
         .onChange(of: pause, initial: true) {
@@ -109,6 +124,17 @@ struct SourcesView: View {
                     .help("Step Out")
             }
             .disabled(!paused)
+            Toggle(isOn: Binding { facets.pausesOnExceptions } set: { facets.pausesOnExceptions = $0 }) {
+                Label("Pause on Errors", systemImage: "exclamationmark.octagon")
+            }
+            .toggleStyle(.button)
+            .help("Pause Where the Page Throws an Error Nothing Catches")
+            Toggle(isOn: $tidied) {
+                Label("Tidy", systemImage: "curlybraces")
+            }
+            .toggleStyle(.button)
+            .help(tidied ? "Show the Script as Written" : "Show One Statement to a Line")
+            .disabled(source == nil)
             Spacer()
             if !facets.breakpoints.isEmpty {
                 Button("Remove All Breakpoints") { facets.breakpoints.forEach(facets.toggle) }
@@ -125,19 +151,23 @@ struct SourcesView: View {
         facets.inspector(pane.id, send: "Debugger.\(command)") { _ in }
     }
 
-    /// A script's lines, each with its number; clicking a number sets or removes a breakpoint there.
+    /// A script's lines, each with its number; clicking a number sets or removes a breakpoint where that line
+    /// starts in the real file.
     private func source(_ script: SourceScript?, stoppedAt stop: Int?) -> some View {
-        ScrollViewReader { scroller in
+        let lines = text?.lines ?? []
+        // The shown lines that hold a breakpoint of this script.
+        let marked = Set(facets.breakpoints.filter { $0.url == script?.url }.compactMap { text?.shownLine(forLine: $0.line, column: $0.column) })
+        return ScrollViewReader { scroller in
             ScrollView([.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { number, line in
-                        let breakpoint = script.map { Breakpoint(url: $0.url, line: number) }
-                        let set = breakpoint.map(facets.breakpoints.contains) ?? false
+                        let set = marked.contains(number)
                         HStack(spacing: 8) {
                             Button {
-                                if let breakpoint {
-                                    facets.toggle(breakpoint)
-                                }
+                                guard let script else { return }
+                                // Removing takes the breakpoint the mark stands for; adding puts one at the line's start.
+                                let existing = facets.breakpoints.first { $0.url == script.url && text?.shownLine(forLine: $0.line, column: $0.column) == number }
+                                facets.toggle(existing ?? Breakpoint(url: script.url, line: line.line, column: line.column))
                             } label: {
                                 Text("\(number + 1)")
                                     .monospacedDigit()
@@ -148,7 +178,7 @@ struct SourcesView: View {
                             }
                             .buttonStyle(.plain)
                             .help(set ? "Remove Breakpoint" : "Add Breakpoint on Every Device")
-                            Text(line.count > Self.lineLimit ? line.prefix(Self.lineLimit) + "…" : line)
+                            Self.code(line)
                                 .textSelection(.enabled)
                         }
                         .font(.system(size: 11, design: .monospaced))
@@ -169,6 +199,9 @@ struct SourcesView: View {
                     Text("Choose a script to see its source.")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
+                } else if text == nil {
+                    ProgressView()
+                        .controlSize(.small)
                 }
             }
             .onChange(of: "\(stop ?? -1) \(lines.count)") {
@@ -176,6 +209,29 @@ struct SourcesView: View {
                     scroller.scrollTo(stop, anchor: .center)
                 }
             }
+        }
+    }
+
+    /// A line's pieces in their colours, cut where a line runs very long.
+    private static func code(_ line: SourceText.Line) -> Text {
+        var text = Text("")
+        var room = lineLimit
+        for piece in line.pieces where room > 0 {
+            let shown = piece.text.count > room ? piece.text.prefix(room) + "…" : piece.text
+            room -= piece.text.count
+            text = text + Text(shown).foregroundStyle(color(piece.kind))
+        }
+        return text
+    }
+
+    private static func color(_ kind: SourceText.Kind) -> Color {
+        switch kind {
+        case .plain: .primary
+        case .keyword: Color(nsColor: .systemPurple)
+        case .string: Color(nsColor: .systemRed)
+        case .number: Color(nsColor: .systemBlue)
+        case .comment: Color(nsColor: .systemGreen)
+        case .regex: Color(nsColor: .systemOrange)
         }
     }
 

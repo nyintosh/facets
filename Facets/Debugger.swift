@@ -28,6 +28,8 @@ struct SourceScript: Identifiable, Equatable {
 struct Breakpoint: Hashable {
     var url: String
     var line: Int
+    /// How far along the line, for a file with many statements on one line; 0 for the line's start.
+    var column = 0
 }
 
 /// A page stopped in the debugger, from a `Debugger.paused` event, which Chromium and WebKit share.
@@ -38,6 +40,7 @@ struct Pause: Equatable {
         var function: String
         var scriptID: String
         var line: Int
+        var column: Int
         /// The frame's scopes, innermost first: what kind each is and the id of the object holding its variables.
         var scopes: [Scope]
     }
@@ -62,7 +65,7 @@ struct Pause: Equatable {
                 return Scope(kind: scope["type"] as? String ?? "", objectID: object)
             }
             let name = frame["functionName"] as? String ?? ""
-            return Frame(id: id, function: name.isEmpty ? "(anonymous)" : name, scriptID: script, line: (location["lineNumber"] as? Double).map(Int.init) ?? 0, scopes: scopes)
+            return Frame(id: id, function: name.isEmpty ? "(anonymous)" : name, scriptID: script, line: (location["lineNumber"] as? Double).map(Int.init) ?? 0, column: (location["columnNumber"] as? Double).map(Int.init) ?? 0, scopes: scopes)
         }
     }
 }
