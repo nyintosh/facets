@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The Performance tab: how the page loaded on each device, side by side, from the browsers' own measurements. For
 /// each measurement the slowest device's bar is full and the others are drawn against it. Record then shows, for
-/// what was done on the page meanwhile, the functions each device spent its script time in.
+/// what was done on the page meanwhile, where each device's time went (script, style, layout, paint), the frames it
+/// drew, and the functions it spent its script time in.
 struct PerformanceView: View {
     @Environment(Facets.self) private var facets
     /// The device shown; every device when nil.
@@ -12,6 +13,7 @@ struct PerformanceView: View {
     /// Counts readings asked for with Measure Again.
     @State private var readings = 0
     @State private var profiles: [Pane.ID: CPUProfile] = [:]
+    @State private var timelines: [Pane.ID: PageTimeline] = [:]
 
     private static let nameWidth: CGFloat = 190
     private static let barHeight: CGFloat = 5
@@ -29,7 +31,8 @@ struct PerformanceView: View {
                                 .help(recording ? "Stop Recording" : "Record Where Script Time Goes While You Use the Page")
                         }
                         .controlSize(.small)
-                        .frame(width: Self.nameWidth, alignment: .leading)
+                        // As wide as the two buttons need; the names under them share the column.
+                        .fixedSize()
                         ForEach(panes) { pane in
                             Text(pane.device)
                                 .font(.system(size: 11, weight: .semibold))
@@ -61,8 +64,15 @@ struct PerformanceView: View {
                 }
                 // What the last recording found, a list for each device.
                 HStack(alignment: .top, spacing: 24) {
-                    ForEach(panes.filter { profiles[$0.id] != nil }) { pane in
-                        profile(profiles[pane.id]!, of: pane)
+                    ForEach(panes.filter { profiles[$0.id] != nil || timelines[$0.id] != nil }) { pane in
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let timeline = timelines[pane.id] {
+                                self.timeline(timeline, of: pane)
+                            }
+                            if let profile = profiles[pane.id] {
+                                self.profile(profile, of: pane)
+                            }
+                        }
                     }
                 }
                 .padding(ToolsDock.inset + 4)
@@ -94,11 +104,59 @@ struct PerformanceView: View {
     private func record(_ panes: [Pane]) {
         if recording {
             for pane in panes where facets.profiling.contains(pane.id) {
-                facets.stopProfile(pane.id) { profiles[pane.id] = $0 }
+                facets.stopRecording(pane.id) { profiles[pane.id] = $0 } timeline: { timelines[pane.id] = $0 }
             }
         } else {
             profiles = [:]
-            panes.forEach { facets.startProfile($0.id) }
+            timelines = [:]
+            panes.forEach { facets.startRecording($0.id) }
+        }
+    }
+
+    private static let timelineWidth: CGFloat = 320
+
+    /// A device's timeline: one bar split by where the time went, the amounts under it, and its frames.
+    private func timeline(_ timeline: PageTimeline, of pane: Pane) -> some View {
+        let shown = PageTimeline.Work.allCases.filter { (timeline.time[$0] ?? 0) > 0 }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("\(pane.device): \(PageTimings.text(timeline.total, .milliseconds)) of work")
+                .font(.system(size: 11, weight: .semibold))
+            HStack(spacing: 1) {
+                ForEach(shown) { work in
+                    Rectangle()
+                        .fill(Self.color(work))
+                        .frame(width: max(Self.timelineWidth * (timeline.time[work] ?? 0) / max(timeline.total, 0.001), 1), height: 8)
+                        .help("\(work.rawValue): \(PageTimings.text(timeline.time[work] ?? 0, .milliseconds))")
+                }
+            }
+            .clipShape(.capsule)
+            HStack(spacing: 10) {
+                ForEach(shown) { work in
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Self.color(work))
+                            .frame(width: 6, height: 6)
+                        Text("\(work.rawValue) \(PageTimings.text(timeline.time[work] ?? 0, .milliseconds))")
+                    }
+                }
+            }
+            .foregroundStyle(.secondary)
+            Text(timeline.frames == 0 ? "No frames drawn while recording." : "\(timeline.frames) frames, the longest \(PageTimings.text(timeline.longestFrame, .milliseconds))")
+                .foregroundStyle(.secondary)
+        }
+        .font(.system(size: 11))
+        .monospacedDigit()
+        .fixedSize()
+    }
+
+    /// The colours browsers' timelines give each kind of work.
+    private static func color(_ work: PageTimeline.Work) -> Color {
+        switch work {
+        case .script: Color(nsColor: .systemYellow)
+        case .style: Color(nsColor: .systemPurple)
+        case .layout: Color(nsColor: .systemIndigo)
+        case .paint: Color(nsColor: .systemGreen)
+        case .other: Color(nsColor: .systemGray)
         }
     }
 
