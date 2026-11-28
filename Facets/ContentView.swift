@@ -155,6 +155,8 @@ struct ContentView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
                     CaptureMenuItems(facets: facets, panes: facets.panes)
+                    Divider()
+                    CompareCommand()
                 } label: {
                     Label("Screenshot All Devices", systemImage: "camera")
                 }

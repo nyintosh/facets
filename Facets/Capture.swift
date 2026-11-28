@@ -51,6 +51,24 @@ extension Facets {
         }
     }
 
+    /// Keeps every device's page as it is now, for the Compare window's Before.
+    func takeBefore() {
+        guard url != nil else { return }
+        var shots: [Pane.ID: Data] = [:]
+        var waiting = panes.count
+        for pane in panes {
+            capture(pane, fullPage: false) { [weak self] data in
+                shots[pane.id] = data
+                waiting -= 1
+                if waiting == 0 {
+                    self?.befores = shots
+                    self?.beforeTaken = Date()
+                    self?.notice = "Kept every device’s page as Before"
+                }
+            }
+        }
+    }
+
     private func finish(_ shots: [(pane: Pane, data: Data)], fullPage: Bool, save: Bool) {
         guard !shots.isEmpty else {
             notice = "Couldn’t take the screenshot."

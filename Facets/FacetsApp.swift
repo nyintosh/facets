@@ -23,6 +23,13 @@ struct FacetsApp: App {
         }
         .defaultSize(width: 820, height: 560)
 
+        Window("Compare", id: CompareView.windowID) {
+            CompareView()
+                .environment(facets)
+                .frame(minWidth: 640, minHeight: 420)
+        }
+        .defaultSize(width: 1100, height: 760)
+
         Settings {
             SettingsView()
                 .environment(facets)
@@ -94,6 +101,7 @@ struct FacetsCommands: Commands {
             Menu("Conditions") {
                 ConditionsMenuItems(facets: facets)
             }
+            CompareCommand()
             Divider()
         }
         CommandMenu("History") {

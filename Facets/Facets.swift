@@ -86,6 +86,9 @@ final class Facets {
             }
         }
     }
+    /// Each device's page as it was when Take Before was last pressed, as PNG data, and when that was.
+    @ObservationIgnored var befores: [Pane.ID: Data] = [:]
+    var beforeTaken: Date?
     /// What the app just did, said briefly over the panes (a screenshot copied or saved); it goes by itself.
     var notice: String?
     /// Counts File › Open Location requests; the address field takes focus on each one.
