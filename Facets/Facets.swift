@@ -135,6 +135,9 @@ final class Facets {
             }
         }
     }
+    /// Panes whose script time is being recorded, and for WebKit panes what to call when the recording comes back.
+    var profiling: Set<Pane.ID> = []
+    @ObservationIgnored private var profileReplies: [Pane.ID: (CPUProfile) -> Void] = [:]
     /// Panes waiting for an element to be clicked on their page, and for each pane the element last picked that way.
     var picking: Set<Pane.ID> = []
     var picked: [Pane.ID: Int] = [:]
@@ -307,6 +310,8 @@ final class Facets {
             }
         } else if method == "Debugger.resumed" {
             pauses[pane] = nil
+        } else if method == "ScriptProfiler.trackingComplete" {
+            profileReplies.removeValue(forKey: pane)?(CPUProfile(webKit: params))
         } else if method == "Overlay.inspectNodeRequested", let node = params["backendNodeId"] {
             // Chromium names the clicked element by an id the document doesn't use; asking for its node sends the
             // nodes on the way down to it.
@@ -400,6 +405,8 @@ final class Facets {
         breakpointIDs[pane] = nil
         picking.remove(pane)
         picked[pane] = nil
+        profiling.remove(pane)
+        profileReplies[pane] = nil
         pageCounts[pane] = nil
     }
 
@@ -477,6 +484,29 @@ final class Facets {
             inspector(pane, send: "\(domain).highlightNode", params: ["nodeId": node, "highlightConfig": Self.highlightColors]) { _ in }
         } else {
             inspector(pane, send: "\(domain).hideHighlight") { _ in }
+        }
+    }
+
+    /// Starts recording where a pane's page spends its script time.
+    func startProfile(_ pane: Pane.ID) {
+        profiling.insert(pane)
+        if chromiumViews[pane] != nil {
+            inspector(pane, send: "Profiler.enable") { _ in }
+            inspector(pane, send: "Profiler.start") { _ in }
+        } else {
+            inspector(pane, send: "ScriptProfiler.startTracking", params: ["includeSamples": true]) { _ in }
+        }
+    }
+
+    /// Stops the recording; `reply` gets what it found.
+    func stopProfile(_ pane: Pane.ID, reply: @escaping (CPUProfile) -> Void) {
+        profiling.remove(pane)
+        if chromiumViews[pane] != nil {
+            inspector(pane, send: "Profiler.stop") { reply(CPUProfile(chromium: $0)) }
+        } else {
+            // WebKit sends the recording as an event once it has stopped.
+            profileReplies[pane] = reply
+            inspector(pane, send: "ScriptProfiler.stopTracking") { _ in }
         }
     }
 
