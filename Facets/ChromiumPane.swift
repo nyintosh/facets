@@ -54,9 +54,7 @@ struct ChromiumPane: NSViewRepresentable {
         view.loadStarted = { [facets, id = pane.id] in
             facets.loadErrors[id] = nil
             facets.consoles[id] = nil
-            if !facets.styleChanges.isEmpty {
-                facets.applyStyleChanges(to: id)
-            }
+            facets.pageCommitted(id)
         }
         view.loadFailed = { [facets, id = pane.id] code, text, address in
             if let url = URL(string: address), let loadError = LoadError.chromium(code: code, text: text, url: url) {
@@ -88,6 +86,9 @@ struct ChromiumPane: NSViewRepresentable {
         view.sendDevToolsMethod("Network.enable", params: [:])
         view.sendDevToolsMethod("Runtime.addBinding", params: ["name": PaneScript.channel])
         view.sendDevToolsMethod("Page.addScriptToEvaluateOnNewDocument", params: ["source": PaneScript.chromium])
+        if !facets.breakpoints.isEmpty {
+            facets.debug(pane.id)
+        }
         update(view, context: context)
         return view
     }
@@ -99,10 +100,7 @@ struct ChromiumPane: NSViewRepresentable {
     static func dismantleNSView(_ view: ChromiumView, coordinator: Coordinator) {
         view.close()
         coordinator.facets.chromiumViews[coordinator.paneID] = nil
-        coordinator.facets.networkLogs[coordinator.paneID] = nil
-        coordinator.facets.domTrees[coordinator.paneID] = nil
-        coordinator.facets.styleSheets[coordinator.paneID] = nil
-        coordinator.facets.inspectedDocuments.remove(coordinator.paneID)
+        coordinator.facets.forgetTools(for: coordinator.paneID)
         coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
         coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
         coordinator.facets.loadErrors[coordinator.paneID] = nil

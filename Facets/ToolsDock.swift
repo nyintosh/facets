@@ -86,6 +86,13 @@ struct ToolsDock: View {
                 } else {
                     ContentUnavailableView("No Devices", systemImage: "rectangle.on.rectangle")
                 }
+            case .sources:
+                if let pane = shown ?? facets.panes.first {
+                    SourcesView(pane: pane, filter: filter)
+                        .id(pane.id)
+                } else {
+                    ContentUnavailableView("No Devices", systemImage: "rectangle.on.rectangle")
+                }
             case .console:
                 ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device))
                 Divider()
@@ -126,7 +133,7 @@ struct ToolsDock: View {
 
     private var clearTitle: String? {
         switch facets.toolsTab {
-        case .elements, .application: nil
+        case .elements, .application, .sources: nil
         case .console: "Clear Console"
         case .network: "Clear Requests"
         }
@@ -135,7 +142,7 @@ struct ToolsDock: View {
     /// Clears the open tab, for the device shown or every device.
     private func clear(_ shown: Pane?) {
         switch facets.toolsTab {
-        case .elements, .application:
+        case .elements, .application, .sources:
             break
         case .console:
             if let shown {

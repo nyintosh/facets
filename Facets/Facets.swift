@@ -29,6 +29,7 @@ enum ToolTab: String, CaseIterable, Identifiable {
     case console = "Console"
     case network = "Network"
     case application = "Application"
+    case sources = "Sources"
 
     var id: Self { self }
 }
@@ -89,6 +90,14 @@ final class Facets {
     var networkLogs: [Pane.ID: NetworkLog] = [:]
     /// Each pane's document, once the Elements tab has asked for it; gone when the page loads another.
     var domTrees: [Pane.ID: DOMTree] = [:]
+    /// Each pane's scripts and, while its page is stopped in the debugger, where it stopped.
+    var scripts: [Pane.ID: [SourceScript]] = [:]
+    var pauses: [Pane.ID: Pause] = [:]
+    /// The breakpoints, set on every device.
+    private(set) var breakpoints: [Breakpoint] = []
+    /// Chromium panes whose debugger is on, and each pane's own id for each breakpoint, for removing it.
+    @ObservationIgnored private var debuggedPanes: Set<Pane.ID> = []
+    @ObservationIgnored private var breakpointIDs: [Pane.ID: [Breakpoint: String]] = [:]
     /// Styles changed in the Elements tab, applied on every device until removed.
     var styleChanges: [StyleChange] = [] {
         didSet {
@@ -252,6 +261,18 @@ final class Facets {
     func inspectorEvent(_ method: String, _ params: [String: Any], from pane: Pane.ID) {
         if method.hasPrefix("Network.") {
             networkLogs[pane, default: NetworkLog()].apply(method, params)
+        } else if method == "Debugger.scriptParsed" {
+            if let script = SourceScript(params) {
+                scripts[pane, default: []].append(script)
+            }
+        } else if method == "Debugger.paused" {
+            // The device that stops takes the tools; the others run on.
+            if let pause = Pause(params) {
+                pauses[pane] = pause
+                showTools(.sources, for: pane)
+            }
+        } else if method == "Debugger.resumed" {
+            pauses[pane] = nil
         } else if method == "DOM.documentUpdated" {
             domTrees[pane] = nil
         } else if method.hasPrefix("DOM.") {
@@ -259,6 +280,69 @@ final class Facets {
         } else if method == "CSS.styleSheetAdded", let header = params["header"] as? [String: Any], let id = header["styleSheetId"] as? String {
             styleSheets[pane, default: [:]][id] = header["sourceURL"] as? String
         }
+    }
+
+    /// Readies a pane's debugger, for the Sources tab and for breakpoints, and gives it the breakpoints set so far.
+    /// Chromium's is off until asked for and then lists the scripts already loaded; WebKit's is on from its
+    /// inspector connecting.
+    func debug(_ pane: Pane.ID) {
+        guard debuggedPanes.insert(pane).inserted else { return }
+        if chromiumViews[pane] != nil {
+            inspector(pane, send: "Debugger.enable") { _ in }
+        }
+        breakpoints.forEach { set($0, in: pane) }
+    }
+
+    /// Sets a breakpoint on every device, or removes it if it's set.
+    func toggle(_ breakpoint: Breakpoint) {
+        if let index = breakpoints.firstIndex(of: breakpoint) {
+            breakpoints.remove(at: index)
+            for pane in panes {
+                if let id = breakpointIDs[pane.id]?.removeValue(forKey: breakpoint) {
+                    inspector(pane.id, send: "Debugger.removeBreakpoint", params: ["breakpointId": id]) { _ in }
+                }
+            }
+        } else {
+            breakpoints.append(breakpoint)
+            for pane in panes {
+                // A pane readied now gets every breakpoint, this one too.
+                if debuggedPanes.contains(pane.id) {
+                    set(breakpoint, in: pane.id)
+                } else {
+                    debug(pane.id)
+                }
+            }
+        }
+    }
+
+    private func set(_ breakpoint: Breakpoint, in pane: Pane.ID) {
+        inspector(pane, send: "Debugger.setBreakpointByUrl", params: ["url": breakpoint.url, "lineNumber": breakpoint.line]) { [weak self] result in
+            if let id = result?["breakpointId"] as? String, self?.breakpoints.contains(breakpoint) == true {
+                self?.breakpointIDs[pane, default: [:]][breakpoint] = id
+            }
+        }
+    }
+
+    /// A pane's page gave way to a new one: its scripts and any stop belong to the old page; the styles changed in
+    /// the Elements tab go onto the new one.
+    func pageCommitted(_ pane: Pane.ID) {
+        scripts[pane] = nil
+        pauses[pane] = nil
+        if !styleChanges.isEmpty {
+            applyStyleChanges(to: pane)
+        }
+    }
+
+    /// A pane is gone, with everything the tools kept for it.
+    func forgetTools(for pane: Pane.ID) {
+        networkLogs[pane] = nil
+        domTrees[pane] = nil
+        styleSheets[pane] = nil
+        inspectedDocuments.remove(pane)
+        scripts[pane] = nil
+        pauses[pane] = nil
+        debuggedPanes.remove(pane)
+        breakpointIDs[pane] = nil
     }
 
     /// Runs JavaScript in a pane's page, in either engine, and gives what it returned (text, a number or a truth value).

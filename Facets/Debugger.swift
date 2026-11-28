@@ -1,0 +1,103 @@
+import Foundation
+
+/// A script a page loaded, as its engine's debugger reports it.
+struct SourceScript: Identifiable, Equatable {
+    /// The debugger's id for the script; it changes when the page loads again.
+    let id: String
+    var url: String
+
+    /// From a `Debugger.scriptParsed` event; nil for scripts with no file of their own (evaluated code, the app's own
+    /// page scripts), which the Sources tab doesn't list.
+    init?(_ params: [String: Any]) {
+        guard let id = params["scriptId"] as? String, let url = params["url"] as? String, url.hasPrefix("http") || url.hasPrefix("file:") else { return nil }
+        self.id = id
+        self.url = url
+    }
+
+    /// The file's name, as the list shows it.
+    var name: String {
+        URLComponents(string: url)?.path.split(separator: "/").last.map(String.init) ?? url
+    }
+
+    var host: String {
+        URLComponents(string: url)?.host ?? ""
+    }
+}
+
+/// A place to stop: a line of a file, on every device that loads it. Lines count from 0, as the protocols do.
+struct Breakpoint: Hashable {
+    var url: String
+    var line: Int
+}
+
+/// A page stopped in the debugger, from a `Debugger.paused` event, which Chromium and WebKit share.
+struct Pause: Equatable {
+    struct Frame: Identifiable, Equatable {
+        /// The debugger's id for the call frame, for evaluating in it.
+        let id: String
+        var function: String
+        var scriptID: String
+        var line: Int
+        /// The frame's scopes, innermost first: what kind each is and the id of the object holding its variables.
+        var scopes: [Scope]
+    }
+
+    struct Scope: Equatable {
+        var kind: String
+        var objectID: String
+    }
+
+    /// Why it stopped, in the protocol's word, such as "breakpoint" or "exception".
+    var reason: String
+    /// The call stack, the innermost call first.
+    var frames: [Frame]
+
+    init?(_ params: [String: Any]) {
+        guard let frames = params["callFrames"] as? [[String: Any]], !frames.isEmpty else { return nil }
+        reason = params["reason"] as? String ?? ""
+        self.frames = frames.compactMap { frame in
+            guard let id = frame["callFrameId"] as? String, let location = frame["location"] as? [String: Any], let script = location["scriptId"] as? String else { return nil }
+            let scopes = (frame["scopeChain"] as? [[String: Any]] ?? []).compactMap { scope -> Scope? in
+                guard let object = (scope["object"] as? [String: Any])?["objectId"] as? String else { return nil }
+                return Scope(kind: scope["type"] as? String ?? "", objectID: object)
+            }
+            let name = frame["functionName"] as? String ?? ""
+            return Frame(id: id, function: name.isEmpty ? "(anonymous)" : name, scriptID: script, line: (location["lineNumber"] as? Double).map(Int.init) ?? 0, scopes: scopes)
+        }
+    }
+}
+
+/// A variable in a paused call's scope.
+struct ScopeVariable: Identifiable, Equatable {
+    var name: String
+    var value: String
+
+    var id: String { name }
+
+    /// From the result of `Runtime.getProperties` on a scope's object.
+    static func variables(_ result: [String: Any]?) -> [ScopeVariable] {
+        // Chromium calls the list `result`; WebKit calls it `properties`.
+        let properties = result?["result"] as? [[String: Any]] ?? result?["properties"] as? [[String: Any]] ?? []
+        return properties.compactMap { property in
+            guard let name = property["name"] as? String, let value = property["value"] as? [String: Any] else { return nil }
+            return ScopeVariable(name: name, value: text(of: value))
+        }
+    }
+
+    /// A remote value as one line: text in quotes, other plain values as they are, objects by their description.
+    private static func text(of value: [String: Any]) -> String {
+        if value["type"] as? String == "string", let text = value["value"] as? String {
+            return "\"\(text)\""
+        }
+        if value["type"] as? String == "undefined" {
+            return "undefined"
+        }
+        if let description = value["description"] as? String {
+            return description
+        }
+        if let plain = value["value"], !(plain is NSNull) {
+            return plain is Bool ? (plain as? Bool == true ? "true" : "false") : "\(plain)"
+        }
+        return value["subtype"] as? String ?? value["type"] as? String ?? ""
+    }
+}

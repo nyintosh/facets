@@ -82,9 +82,7 @@ struct WebPane: NSViewRepresentable {
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             followingClick = false
             facets.consoles[paneID] = nil
-            if !facets.styleChanges.isEmpty {
-                facets.applyStyleChanges(to: paneID)
-            }
+            facets.pageCommitted(paneID)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -136,6 +134,9 @@ struct WebPane: NSViewRepresentable {
         if facets.showsTools {
             inspector.connect()
         }
+        if !facets.breakpoints.isEmpty {
+            facets.debug(pane.id)
+        }
         facets.webViews[pane.id] = webView
         let report: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
             facets.loadingChanged(id, progress: webView.estimatedProgress, loading: webView.isLoading)
@@ -165,9 +166,7 @@ struct WebPane: NSViewRepresentable {
         view.webView.configuration.userContentController.removeScriptMessageHandler(forName: PaneScript.channel)
         coordinator.facets.webViews[coordinator.paneID] = nil
         coordinator.facets.webKitInspectors.removeValue(forKey: coordinator.paneID)?.close()
-        coordinator.facets.networkLogs[coordinator.paneID] = nil
-        coordinator.facets.domTrees[coordinator.paneID] = nil
-        coordinator.facets.styleSheets[coordinator.paneID] = nil
+        coordinator.facets.forgetTools(for: coordinator.paneID)
         coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
         coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
         coordinator.facets.loadErrors[coordinator.paneID] = nil
