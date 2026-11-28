@@ -386,6 +386,9 @@ struct PaneView: View {
         .buttonStyle(.borderless)
         .labelsHidden()
         .pointerStyle(.link)
+        // A new button for each choice: the menu button otherwise keeps the width of the name it had, and squeezes
+        // its arrows when the new name is longer.
+        .id(pane.device)
     }
 
     private var browserPicker: some View {
@@ -397,6 +400,7 @@ struct PaneView: View {
         .labelsHidden()
         .foregroundStyle(.secondary)
         .pointerStyle(.link)
+        .id(pane.browser)
     }
 
     private func iconButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
