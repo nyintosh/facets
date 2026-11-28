@@ -387,10 +387,29 @@ final class Facets {
     }
 
     private func set(_ breakpoint: Breakpoint, in pane: Pane.ID) {
-        inspector(pane, send: "Debugger.setBreakpointByUrl", params: ["url": breakpoint.url, "lineNumber": breakpoint.line, "columnNumber": breakpoint.column]) { [weak self] result in
+        var params: [String: Any] = ["url": breakpoint.url, "lineNumber": breakpoint.line, "columnNumber": breakpoint.column]
+        if !breakpoint.condition.isEmpty {
+            // The same condition, where each protocol keeps it.
+            if chromiumViews[pane] != nil {
+                params["condition"] = breakpoint.condition
+            } else {
+                params["options"] = ["condition": breakpoint.condition]
+            }
+        }
+        inspector(pane, send: "Debugger.setBreakpointByUrl", params: params) { [weak self] result in
             if let id = result?["breakpointId"] as? String, self?.breakpoints.contains(breakpoint) == true {
                 self?.breakpointIDs[pane, default: [:]][breakpoint] = id
             }
+        }
+    }
+
+    /// Works out an expression in a paused call of a pane's page, with that call's variables in reach; `reply` gets
+    /// the value as one line and whether working it out threw an error.
+    func evaluate(_ expression: String, inCall frame: String, of pane: Pane.ID, reply: @escaping (String, Bool) -> Void) {
+        inspector(pane, send: "Debugger.evaluateOnCallFrame", params: ["callFrameId": frame, "expression": expression, "generatePreview": true]) { result in
+            // WebKit flags a throw; Chromium gives its details.
+            let threw = result?["wasThrown"] as? Bool == true || result?["exceptionDetails"] != nil
+            reply(ScopeVariable.text(of: result?["result"] as? [String: Any] ?? [:]), threw)
         }
     }
 
@@ -610,6 +629,13 @@ final class Facets {
     /// Runs JavaScript in one pane's page, from its console's prompt, and logs what it returns.
     func run(_ code: String, in pane: Pane.ID) {
         log(ConsoleEntry(level: .input, text: code), in: pane)
+        // A stopped page can't run anything new; the code runs in the call it stopped in, where its variables are.
+        if let frame = pauses[pane]?.frames.first {
+            evaluate(code, inCall: frame.id, of: pane) { [weak self] text, threw in
+                self?.log(ConsoleEntry(level: threw ? .error : .result, text: text), in: pane)
+            }
+            return
+        }
         if let webView = webViews[pane] {
             Task {
                 do {

@@ -30,6 +30,8 @@ struct Breakpoint: Hashable {
     var line: Int
     /// How far along the line, for a file with many statements on one line; 0 for the line's start.
     var column = 0
+    /// JavaScript that must come out true for the page to stop here; empty to stop every time.
+    var condition = ""
 }
 
 /// A page stopped in the debugger, from a `Debugger.paused` event, which Chromium and WebKit share.
@@ -88,7 +90,7 @@ struct ScopeVariable: Identifiable, Equatable {
     }
 
     /// A remote value as one line: text in quotes, other plain values as they are, objects by their description.
-    private static func text(of value: [String: Any]) -> String {
+    static func text(of value: [String: Any]) -> String {
         if value["type"] as? String == "string", let text = value["value"] as? String {
             return "\"\(text)\""
         }

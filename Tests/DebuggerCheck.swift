@@ -49,6 +49,8 @@ struct DebuggerCheck {
         check(outline[0].children.map(\.name) == ["src"], "a site keeps its own row, whatever it holds")
         let deep = SourceNode.outline([["scriptId": "7", "url": "https://cdn.test/a/b/c/x.js"], ["scriptId": "8", "url": "https://cdn.test/a/b/c/d/y.js"]].compactMap(SourceScript.init))
         check(deep[0].children.map(\.name) == ["a/b/c"] && deep[0].children[0].children.map(\.name) == ["d", "x.js"], "folders that hold only one folder show as one row")
+        check(Breakpoint(url: "a.js", line: 3) != Breakpoint(url: "a.js", line: 3, condition: "i > 5"), "a condition makes a different breakpoint")
+        check(ScopeVariable.text(of: ["type": "number", "value": 7.0, "description": "7"]) == "7" && ScopeVariable.text(of: ["type": "string", "value": "hi"]) == "\"hi\"", "a value reads as one line")
         print("Debugger checks passed.")
     }
 

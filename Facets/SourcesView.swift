@@ -18,6 +18,17 @@ struct SourcesView: View {
     /// The call the variables are shown for; the innermost when nil.
     @State private var frameID: String?
     @State private var variables: [ScopeVariable] = []
+    /// The word under the pointer while the page is stopped, with its value in the shown call once worked out.
+    @State private var hovered: Hover?
+    /// The shown line whose breakpoint condition is being typed, and the text so far.
+    @State private var conditionLine: Int?
+    @State private var condition = ""
+
+    private struct Hover: Equatable {
+        var line: Int
+        var piece: Int
+        var value: String?
+    }
 
     @AppStorage("sourcesListWidth") private var listWidth = Self.usualListWidth
     @AppStorage("sourcesStopWidth") private var stopWidth = Self.usualStopWidth
@@ -79,7 +90,7 @@ struct SourcesView: View {
             VStack(spacing: 0) {
                 controls(paused: pause != nil)
                 Divider()
-                source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil)
+                source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil, in: frame?.scriptID == scriptID ? frame : nil)
             }
             if let pause {
                 SideDivider(width: $stopWidth, range: Self.sideWidths, sideLeads: false) { Self.usualStopWidth }
@@ -120,6 +131,7 @@ struct SourcesView: View {
         }
         .task(id: frame) {
             variables = []
+            hovered = nil
             // The call's own variables: every scope inside the page's global ones, innermost first. WebKit keeps a
             // function's arguments and its `let` and `const` names in separate scopes.
             for scope in (frame?.scopes ?? []).filter({ !$0.kind.lowercased().hasPrefix("global") }).prefix(Self.scopeLimit) {
@@ -230,33 +242,74 @@ struct SourcesView: View {
 
     /// A script's lines, each with its number; clicking a number sets or removes a breakpoint where that line
     /// starts in the real file.
-    private func source(_ script: SourceScript?, stoppedAt stop: Int?) -> some View {
+    private func source(_ script: SourceScript?, stoppedAt stop: Int?, in frame: Pause.Frame?) -> some View {
         let lines = text?.lines ?? []
-        // The shown lines that hold a breakpoint of this script.
-        let marked = Set(facets.breakpoints.filter { $0.url == script?.url }.compactMap { text?.shownLine(forLine: $0.line, column: $0.column) })
+        // The shown lines that hold a breakpoint of this script, each with its breakpoint.
+        let marked = Dictionary(facets.breakpoints.filter { $0.url == script?.url }.compactMap { breakpoint in text?.shownLine(forLine: breakpoint.line, column: breakpoint.column).map { ($0, breakpoint) } }) { first, _ in first }
         return ScrollViewReader { scroller in
             ScrollView([.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { number, line in
-                        let set = marked.contains(number)
+                        let existing = marked[number]
                         HStack(spacing: 8) {
                             Button {
                                 guard let script else { return }
                                 // Removing takes the breakpoint the mark stands for; adding puts one at the line's start.
-                                let existing = facets.breakpoints.first { $0.url == script.url && text?.shownLine(forLine: $0.line, column: $0.column) == number }
                                 facets.toggle(existing ?? Breakpoint(url: script.url, line: line.line, column: line.column))
                             } label: {
                                 Text("\(number + 1)")
                                     .monospacedDigit()
-                                    .foregroundStyle(set ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary))
+                                    .foregroundStyle(existing != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary))
                                     .frame(minWidth: 36, alignment: .trailing)
                                     .padding(.horizontal, 4)
-                                    .background { if set { Capsule().fill(.tint) } }
+                                    // Orange for one that stops only when its condition holds.
+                                    .background { if let existing { Capsule().fill(existing.condition.isEmpty ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange)) } }
                             }
                             .buttonStyle(.plain)
-                            .help(set ? "Remove Breakpoint" : "Add Breakpoint on Every Device")
-                            Self.code(line)
-                                .textSelection(.enabled)
+                            .help(existing.map { $0.condition.isEmpty ? "Remove Breakpoint" : "Stops when \($0.condition)" } ?? "Add Breakpoint on Every Device")
+                            .contextMenu {
+                                Button(existing == nil ? "Add Conditional Breakpoint…" : "Edit Condition…") {
+                                    condition = existing?.condition ?? ""
+                                    conditionLine = number
+                                }
+                            }
+                            .popover(isPresented: Binding { conditionLine == number } set: { if !$0 { conditionLine = nil } }, arrowEdge: .trailing) {
+                                TextField("Stop when, such as i > 5", text: $condition)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .frame(width: 280)
+                                    .padding(10)
+                                    .onSubmit {
+                                        guard let script else { return }
+                                        // The breakpoint is set again with the new condition; an empty one stops every time.
+                                        if let existing {
+                                            facets.toggle(existing)
+                                        }
+                                        facets.toggle(Breakpoint(url: script.url, line: line.line, column: line.column, condition: condition.trimmingCharacters(in: .whitespaces)))
+                                        conditionLine = nil
+                                    }
+                            }
+                            if let frame {
+                                // Stopped, each word shows its value in the shown call when pointed at.
+                                HStack(spacing: 0) {
+                                    ForEach(Array(Self.pieces(line).enumerated()), id: \.offset) { index, piece in
+                                        Text(piece.text)
+                                            .foregroundStyle(Self.color(piece.kind))
+                                            .onHover { inside in hover(inside ? Hover(line: number, piece: index) : nil, piece, in: frame) }
+                                            .popover(isPresented: Binding { hovered?.line == number && hovered?.piece == index && hovered?.value != nil } set: { if !$0 { hovered = nil } }, arrowEdge: .bottom) {
+                                                Text("\(piece.text): \(hovered?.value ?? "")")
+                                                    .font(.system(size: 11, design: .monospaced))
+                                                    .lineLimit(6)
+                                                    .textSelection(.enabled)
+                                                    .padding(8)
+                                                    .frame(maxWidth: 420)
+                                            }
+                                    }
+                                }
+                            } else {
+                                Self.pieces(line).reduce(Text("")) { $0 + Text($1.text).foregroundStyle(Self.color($1.kind)) }
+                                    .textSelection(.enabled)
+                            }
                         }
                         .font(.system(size: 11, design: .monospaced))
                         .lineLimit(1)
@@ -289,16 +342,30 @@ struct SourcesView: View {
         }
     }
 
-    /// A line's pieces in their colours, cut where a line runs very long.
-    private static func code(_ line: SourceText.Line) -> Text {
-        var text = Text("")
+    /// A line's pieces, cut where a line runs very long.
+    private static func pieces(_ line: SourceText.Line) -> [SourceText.Piece] {
         var room = lineLimit
+        var shown: [SourceText.Piece] = []
         for piece in line.pieces where room > 0 {
-            let shown = piece.text.count > room ? piece.text.prefix(room) + "…" : piece.text
+            shown.append(piece.text.count > room ? SourceText.Piece(text: piece.text.prefix(room) + "…", kind: piece.kind) : piece)
             room -= piece.text.count
-            text = text + Text(shown).foregroundStyle(color(piece.kind))
         }
-        return text
+        return shown
+    }
+
+    /// Works out the value of the word the pointer rests on, in the shown call. Only names are looked up: working out
+    /// anything more could change what the page is doing.
+    private func hover(_ hover: Hover?, _ piece: SourceText.Piece, in frame: Pause.Frame) {
+        guard let hover, piece.kind == .plain, piece.text.first.map({ $0.isLetter || $0 == "_" || $0 == "$" }) == true else {
+            hovered = nil
+            return
+        }
+        hovered = hover
+        facets.evaluate(piece.text, inCall: frame.id, of: pane.id) { value, threw in
+            if hovered == hover, !threw {
+                hovered?.value = value
+            }
+        }
     }
 
     private static func color(_ kind: SourceText.Kind) -> Color {
