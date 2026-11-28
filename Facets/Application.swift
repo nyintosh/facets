@@ -70,3 +70,59 @@ struct StorageItem: Identifiable, Equatable {
         return "\(area.rawValue).setItem(\(quoted(key)), \(quoted(value)))"
     }
 }
+
+/// One object store of a page's IndexedDB databases, with its first entries.
+struct IndexedStore: Identifiable, Equatable {
+    var database: String
+    var name: String
+    /// How many entries the store holds; `items` has the first of them.
+    var count: Int
+    /// Each entry's key and value as JSON text, the value cut where it runs long.
+    var items: [StorageItem]
+
+    var id: String { "\(database) \(name)" }
+
+    /// How many entries of a store are read.
+    static let limit = 200
+
+    /// JavaScript, an expression for a promise of JSON text: every store of every database, read without changing any.
+    static let script = """
+    (async () => {
+      const wait = request => new Promise((done, fail) => { request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
+      const stores = [];
+      for (const info of indexedDB.databases ? await indexedDB.databases() : []) {
+        const database = await wait(indexedDB.open(info.name));
+        for (const name of database.objectStoreNames) {
+          const store = database.transaction(name, 'readonly').objectStore(name);
+          const count = await wait(store.count());
+          const rows = await new Promise(done => {
+            const rows = [];
+            const cursor = store.openCursor();
+            cursor.onerror = () => done(rows);
+            cursor.onsuccess = () => {
+              const at = cursor.result;
+              if (!at || rows.length >= \(limit)) return done(rows);
+              let value;
+              try { value = JSON.stringify(at.value); } catch (error) { value = String(at.value); }
+              rows.push([JSON.stringify(at.key), (value || String(at.value)).slice(0, 500)]);
+              at.continue();
+            };
+          });
+          stores.push({ database: info.name, name, count, rows });
+        }
+        database.close();
+      }
+      return JSON.stringify(stores);
+    })()
+    """
+
+    /// From that JSON text.
+    static func stores(json: Any?) -> [IndexedStore] {
+        guard let text = json as? String, let stores = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] else { return [] }
+        return stores.compactMap { store in
+            guard let database = store["database"] as? String, let name = store["name"] as? String else { return nil }
+            let rows = (store["rows"] as? [[String]] ?? []).filter { $0.count == 2 }.map { StorageItem(key: $0[0], value: $0[1]) }
+            return IndexedStore(database: database, name: name, count: (store["count"] as? NSNumber)?.intValue ?? rows.count, items: rows)
+        }
+    }
+}

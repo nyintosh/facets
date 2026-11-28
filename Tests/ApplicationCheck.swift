@@ -21,6 +21,10 @@ struct ApplicationCheck {
         check(StorageItem.items(nil).isEmpty && StorageItem.items("not json").isEmpty, "bad text gives no entries")
         check(StorageItem.script(writing: .local, key: "a\"b", value: "1\n2") == #"localStorage.setItem("a\"b", "1\n2")"#, "keys and values are quoted for the script")
         check(StorageItem.script(writing: .session, key: "a", value: nil) == #"sessionStorage.removeItem("a")"# && StorageItem.script(writing: .session, key: nil, value: nil) == "sessionStorage.clear()", "remove and clear")
+        let stores = IndexedStore.stores(json: #"[{"database":"shop","name":"cart","count":250,"rows":[["1","{\"sku\":\"A\"}"],["2","{\"sku\":\"B\"}"]]},{"database":"shop","name":"empty","count":0,"rows":[]}]"#)
+        check(stores.map(\.id) == ["shop cart", "shop empty"] && stores[0].count == 250 && stores[0].items.count == 2, "stores come with their count and first entries")
+        check(stores[0].items[0] == StorageItem(key: "1", value: #"{"sku":"A"}"#), "an entry's key and value are JSON text")
+        check(IndexedStore.stores(json: nil).isEmpty, "no result, no stores")
         print("Application checks passed.")
     }
 

@@ -10,33 +10,45 @@ struct ApplicationView: View {
     @State private var section = Section.localStorage
     @State private var items: [StorageItem] = []
     @State private var cookies: [SiteCookie] = []
+    @State private var stores: [IndexedStore] = []
     @State private var selection: Set<String> = []
     /// Counts reloads of what's shown, after a change or Refresh.
     @State private var refreshes = 0
 
-    enum Section: String, CaseIterable, Identifiable {
-        case localStorage = "Local Storage"
-        case sessionStorage = "Session Storage"
-        case cookies = "Cookies"
-
-        var id: Self { self }
+    enum Section: Hashable {
+        case localStorage, sessionStorage, cookies
+        /// An IndexedDB object store, by its id.
+        case store(String)
 
         var area: StorageItem.Area? {
             switch self {
             case .localStorage: .local
             case .sessionStorage: .session
-            case .cookies: nil
+            case .cookies, .store: nil
             }
         }
     }
+
+    private static let fixed: [(Section, String)] = [(.localStorage, "Local Storage"), (.sessionStorage, "Session Storage"), (.cookies, "Cookies")]
 
     private static let sidebarWidth: CGFloat = 170
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                List(Section.allCases, selection: Binding { section } set: { section = $0 ?? section }) { section in
-                    Text(section.rawValue).tag(section)
+                List(selection: Binding { section } set: { section = $0 ?? section }) {
+                    ForEach(Self.fixed, id: \.0) { section, name in
+                        Text(name).tag(section)
+                    }
+                    if !stores.isEmpty {
+                        SwiftUI.Section("IndexedDB") {
+                            ForEach(stores) { store in
+                                Text("\(store.database) › \(store.name)")
+                                    .lineLimit(1)
+                                    .tag(Section.store(store.id))
+                            }
+                        }
+                    }
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
@@ -45,9 +57,12 @@ struct ApplicationView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") { refreshes += 1 }
                         .help("Refresh")
                     Spacer()
-                    Button("Remove All", systemImage: "trash", action: removeAll)
-                        .help("Remove All \(section.rawValue)")
-                        .disabled(section == .cookies ? cookies.isEmpty : items.isEmpty)
+                    // IndexedDB is read here, not changed.
+                    if !isStore {
+                        Button("Remove All", systemImage: "trash", action: removeAll)
+                            .help("Remove All \(title)")
+                            .disabled(section == .cookies ? cookies.isEmpty : items.isEmpty)
+                    }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -72,21 +87,29 @@ struct ApplicationView: View {
 
     private var storageTable: some View {
         let shown = items.filter { filter.isEmpty || $0.key.localizedCaseInsensitiveContains(filter) || $0.value.localizedCaseInsensitiveContains(filter) }
+        let store = shownStore
         return Table(shown, selection: $selection) {
-            TableColumn("Key") { item in
+            TableColumn(store.map { $0.count > $0.items.count ? "Key (first \($0.items.count) of \($0.count))" : "Key" } ?? "Key") { item in
                 Text(item.key)
                     .lineLimit(1)
                     .textSelection(.enabled)
             }
             .width(min: 120, ideal: 240)
             TableColumn("Value") { item in
-                StorageValue(value: item.value) { value in
-                    write(key: item.key, value: value)
+                if store == nil {
+                    StorageValue(value: item.value) { value in
+                        write(key: item.key, value: value)
+                    }
+                } else {
+                    Text(item.value)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
                 }
             }
         }
         .contextMenu(forSelectionType: String.self) { ids in
-            if !ids.isEmpty {
+            if !ids.isEmpty, store == nil {
                 Button("Remove", role: .destructive) { remove(ids) }
             }
         }
@@ -134,15 +157,42 @@ struct ApplicationView: View {
     }
 
     private var empty: some View {
-        ContentUnavailableView("No \(section.rawValue)", systemImage: "tray", description: Text(facets.url == nil ? "Open a page to see what it keeps." : "\(pane.device)’s page keeps nothing here."))
+        ContentUnavailableView("No \(title)", systemImage: "tray", description: Text(facets.url == nil ? "Open a page to see what it keeps." : "\(pane.device)’s page keeps nothing here."))
+    }
+
+    private var isStore: Bool {
+        if case .store = section { return true }
+        return false
+    }
+
+    private var shownStore: IndexedStore? {
+        guard case .store(let id) = section else { return nil }
+        return stores.first { $0.id == id }
+    }
+
+    private var title: String {
+        Self.fixed.first { $0.0 == section }?.1 ?? shownStore.map { "Entries in \($0.name)" } ?? "Entries"
     }
 
     private func load() {
         selection = []
+        // The stores are read each time, for the list at the side.
+        facets.evaluateAsync(IndexedStore.script, in: pane.id) { result in
+            stores = IndexedStore.stores(json: result)
+            if case .store(let id) = section {
+                if let store = stores.first(where: { $0.id == id }) {
+                    items = store.items
+                } else {
+                    section = .localStorage
+                }
+            }
+        }
         if let area = section.area {
             facets.evaluate(StorageItem.script(reading: area), in: pane.id) { items = StorageItem.items($0) }
-        } else {
+        } else if section == .cookies {
             facets.cookies(in: pane.id) { cookies = $0 }
+        } else {
+            items = shownStore?.items ?? []
         }
     }
 
@@ -156,6 +206,7 @@ struct ApplicationView: View {
     }
 
     private func remove(_ ids: Set<String>) {
+        guard !isStore else { return }
         if section.area != nil {
             ids.forEach { write(key: $0, value: nil) }
         } else {
