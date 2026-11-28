@@ -28,6 +28,7 @@ enum ToolTab: String, CaseIterable, Identifiable {
     case elements = "Elements"
     case console = "Console"
     case network = "Network"
+    case application = "Application"
 
     var id: Self { self }
 }
@@ -257,6 +258,37 @@ final class Facets {
             domTrees[pane]?.apply(method, params)
         } else if method == "CSS.styleSheetAdded", let header = params["header"] as? [String: Any], let id = header["styleSheetId"] as? String {
             styleSheets[pane, default: [:]][id] = header["sourceURL"] as? String
+        }
+    }
+
+    /// Runs JavaScript in a pane's page, in either engine, and gives what it returned (text, a number or a truth value).
+    func evaluate(_ script: String, in pane: Pane.ID, reply: @escaping (Any?) -> Void) {
+        if let webView = webViews[pane] {
+            webView.evaluateJavaScript(script) { value, _ in
+                MainActor.assumeIsolated { reply(value) }
+            }
+        } else {
+            inspector(pane, send: "Runtime.evaluate", params: ["expression": script, "returnByValue": true]) { result in
+                reply((result?["result"] as? [String: Any])?["value"])
+            }
+        }
+    }
+
+    /// The cookies a pane's page can use, including the ones scripts can't read.
+    func cookies(in pane: Pane.ID, reply: @escaping ([SiteCookie]) -> Void) {
+        let chromium = chromiumViews[pane] != nil
+        inspector(pane, send: chromium ? "Network.getCookies" : "Page.getCookies") { result in
+            reply(SiteCookie.cookies(result, milliseconds: !chromium))
+        }
+    }
+
+    func removeCookie(_ cookie: SiteCookie, in pane: Pane.ID, then done: @escaping () -> Void) {
+        if chromiumViews[pane] != nil {
+            inspector(pane, send: "Network.deleteCookies", params: ["name": cookie.name, "domain": cookie.domain, "path": cookie.path]) { _ in done() }
+        } else {
+            // WebKit finds the cookie by an address it would be sent to.
+            let host = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+            inspector(pane, send: "Page.deleteCookie", params: ["cookieName": cookie.name, "url": "\(cookie.secure ? "https" : "http")://\(host)\(cookie.path)"]) { _ in done() }
         }
     }
 
