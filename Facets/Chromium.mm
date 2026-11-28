@@ -413,7 +413,8 @@ class Client : public CefClient,
     CefRefPtr<Client> _client;
     CefRefPtr<CefBrowser> _browser;
     CefRefPtr<CefRegistration> _devToolsObserver;
-    NSView *_browserView;
+    // Weak: Chromium closes the browser when this view is freed, which a strong reference here would prevent.
+    __weak NSView *_browserView;
     BOOL _ready;
     NSMutableArray<NSData *> *_pendingMessages;
     NSMutableDictionary<NSNumber *, void (^)(BOOL, NSString *)> *_replies;
