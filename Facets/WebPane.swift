@@ -134,10 +134,10 @@ struct WebPane: NSViewRepresentable {
         if facets.showsTools {
             inspector.connect()
         }
-        if !facets.breakpoints.isEmpty {
+        facets.webViews[pane.id] = webView
+        if facets.showsTools {
             facets.debug(pane.id)
         }
-        facets.webViews[pane.id] = webView
         if !facets.conditions.isDefault {
             facets.applyConditions(to: pane.id)
         }

@@ -93,7 +93,9 @@ struct ChromiumPane: NSViewRepresentable {
         view.sendDevToolsMethod("Network.enable", params: [:])
         view.sendDevToolsMethod("Runtime.addBinding", params: ["name": PaneScript.channel])
         view.sendDevToolsMethod("Page.addScriptToEvaluateOnNewDocument", params: ["source": PaneScript.chromium])
-        if !facets.breakpoints.isEmpty {
+        // With the tools showing, the debugger is on from the start; otherwise it waits until they show, so a page
+        // with a `debugger` statement doesn't stop a pane nobody is debugging.
+        if facets.showsTools {
             facets.debug(pane.id)
         }
         if !facets.conditions.isDefault {

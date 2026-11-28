@@ -60,9 +60,10 @@ final class Facets {
     var showsTools: Bool {
         didSet {
             save()
-            // WebKit's inspectors connect when the tools first show, and stay connected.
+            // WebKit's inspectors connect when the tools first show, and stay connected; so do the debuggers.
             if showsTools {
                 webKitInspectors.values.forEach { $0.connect() }
+                panes.forEach { debug($0.id) }
             }
         }
     }
@@ -344,11 +345,12 @@ final class Facets {
         }
     }
 
-    /// Readies a pane's debugger, for the Sources tab and for breakpoints, and gives it the breakpoints set so far.
-    /// Chromium's is off until asked for and then lists the scripts already loaded; WebKit's is on from its
-    /// inspector connecting.
+    /// Readies a pane's debugger, for the Sources tab and for breakpoints, and gives it the breakpoints set so far:
+    /// when the tools show, and for a browser made while they do. Chromium's must be turned on, and then lists the
+    /// scripts already loaded; WebKit's is on from its inspector connecting. A pane whose browser isn't made yet is
+    /// readied when it is.
     func debug(_ pane: Pane.ID) {
-        guard debuggedPanes.insert(pane).inserted else { return }
+        guard chromiumViews[pane] != nil || webKitInspectors[pane] != nil, debuggedPanes.insert(pane).inserted else { return }
         if chromiumViews[pane] != nil {
             inspector(pane, send: "Debugger.enable") { _ in }
         }
