@@ -31,7 +31,8 @@ struct ApplicationView: View {
 
     private static let fixed: [(Section, String)] = [(.localStorage, "Local Storage"), (.sessionStorage, "Session Storage"), (.cookies, "Cookies")]
 
-    private static let sidebarWidth: CGFloat = 170
+    @AppStorage("applicationListWidth") private var listWidth = 170.0
+    private static let listWidths = 120.0...480.0
 
     var body: some View {
         HStack(spacing: 0) {
@@ -69,8 +70,10 @@ struct ApplicationView: View {
                 .padding(.horizontal, ToolsDock.inset)
                 .padding(.vertical, 6)
             }
-            .frame(width: Self.sidebarWidth)
-            Divider()
+            .frame(width: listWidth)
+            SideDivider(width: $listWidth, range: Self.listWidths, sideLeads: true) {
+                SideDivider.width(fitting: Self.fixed.map(\.1) + stores.map { "\($0.database) › \($0.name)" })
+            }
             Group {
                 if section == .cookies {
                     cookieTable

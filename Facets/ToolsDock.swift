@@ -206,3 +206,51 @@ struct ToolsDock: View {
         return filter.isEmpty ? rows : rows.filter { $0.entry.text.localizedCaseInsensitiveContains(filter) }
     }
 }
+
+/// The line between a side list or panel of the tools and what's beside it. It drags to resize the side; a
+/// double-click fits the side: a list to its longest name, a panel back to its usual width.
+struct SideDivider: View {
+    @Binding var width: Double
+    let range: ClosedRange<Double>
+    /// Whether the side is before the line, so dragging right widens it, or after it.
+    let sideLeads: Bool
+    /// The width a double-click gives.
+    let fitted: () -> Double
+
+    /// The width when the current drag began; the drag moves the line from there.
+    @State private var widthAtDragStart: Double?
+
+    var body: some View {
+        Divider()
+            // A band a little wider than the line takes the pointer.
+            .overlay {
+                Color.clear
+                    .frame(width: 7)
+                    .contentShape(.rect)
+                    .pointerStyle(.columnResize)
+                    .onTapGesture(count: 2) {
+                        withAnimation(Motion.quick) { width = min(max(fitted(), range.lowerBound), range.upperBound) }
+                    }
+                    .gesture(
+                        // Measured in the window: the line moves with the drag, so its own coordinates would shift under it.
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { drag in
+                                let start = widthAtDragStart ?? width
+                                widthAtDragStart = start
+                                width = min(max(start + (sideLeads ? drag.translation.width : -drag.translation.width), range.lowerBound), range.upperBound)
+                            }
+                            .onEnded { _ in widthAtDragStart = nil }
+                    )
+            }
+    }
+
+    /// The width a side list needs to show the longest of its names in full, with the list's own margins.
+    static func width(fitting names: [String]) -> Double {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        let longest = names.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return longest + listMargins
+    }
+
+    /// What a sidebar list adds around a row's text, on both sides together.
+    private static let listMargins = 52.0
+}

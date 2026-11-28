@@ -20,7 +20,9 @@ struct NetworkView: View {
         var id: String { "\(pane.id) \(request.id)" }
     }
 
-    private static let detailWidth: CGFloat = 420
+    @AppStorage("networkDetailWidth") private var detailWidth = Self.usualDetailWidth
+    private static let usualDetailWidth = 420.0
+    private static let detailWidths = 260.0...900.0
 
     var body: some View {
         let rows = rows
@@ -100,9 +102,9 @@ struct NetworkView: View {
                 }
             }
             if let row = rows.first(where: { $0.id == selection }) {
-                Divider()
+                SideDivider(width: $detailWidth, range: Self.detailWidths, sideLeads: false) { Self.usualDetailWidth }
                 NetworkDetail(row: row) { selection = nil }
-                    .frame(width: Self.detailWidth)
+                    .frame(width: detailWidth)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }

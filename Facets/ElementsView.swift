@@ -14,7 +14,9 @@ struct ElementsView: View {
 
     private static let indent: CGFloat = 14
     private static let rowHeight: CGFloat = 18
-    private static let stylesWidth: CGFloat = 380
+    @AppStorage("elementsStylesWidth") private var stylesWidth = Self.usualStylesWidth
+    private static let usualStylesWidth = 380.0
+    private static let stylesWidths = 240.0...800.0
     /// Attribute values and text longer than this are cut in the outline.
     private static let textLimit = 120
 
@@ -64,9 +66,9 @@ struct ElementsView: View {
                     ContentUnavailableView("No Document", systemImage: "chevron.left.forwardslash.chevron.right", description: Text(facets.url == nil ? "Open a page to see its elements." : "Waiting for \(pane.device)’s page."))
                 }
             }
-            Divider()
+            SideDivider(width: $stylesWidth, range: Self.stylesWidths, sideLeads: false) { Self.usualStylesWidth }
             StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, filter: filter)
-                .frame(width: Self.stylesWidth)
+                .frame(width: stylesWidth)
         }
         // The document is asked for when the tab shows it, and again after the page loads another, once that page
         // has loaded: asked for sooner, the document comes back still empty.

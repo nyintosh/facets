@@ -17,8 +17,11 @@ struct SourcesView: View {
     @State private var frameID: String?
     @State private var variables: [ScopeVariable] = []
 
-    private static let listWidth: CGFloat = 220
-    private static let pauseWidth: CGFloat = 300
+    @AppStorage("sourcesListWidth") private var listWidth = Self.usualListWidth
+    @AppStorage("sourcesStopWidth") private var stopWidth = Self.usualStopWidth
+    private static let usualListWidth = 220.0
+    private static let usualStopWidth = 300.0
+    private static let sideWidths = 120.0...600.0
     private static let lineHeight: CGFloat = 16
     /// A line longer than this is cut; a minified file is one very long line.
     private static let lineLimit = 2_000
@@ -45,7 +48,7 @@ struct SourcesView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .controlSize(.small)
-            .frame(width: Self.listWidth)
+            .frame(width: listWidth)
             .overlay {
                 if scripts.isEmpty {
                     Text(facets.url == nil ? "Open a page to see its scripts." : "No scripts yet. Reload if the page has some.")
@@ -55,16 +58,18 @@ struct SourcesView: View {
                         .padding()
                 }
             }
-            Divider()
+            SideDivider(width: $listWidth, range: Self.sideWidths, sideLeads: true) {
+                SideDivider.width(fitting: scripts.flatMap { [$0.name, $0.host] })
+            }
             VStack(spacing: 0) {
                 controls(paused: pause != nil)
                 Divider()
                 source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil)
             }
             if let pause {
-                Divider()
+                SideDivider(width: $stopWidth, range: Self.sideWidths, sideLeads: false) { Self.usualStopWidth }
                 stopped(pause, frame: frame)
-                    .frame(width: Self.pauseWidth)
+                    .frame(width: stopWidth)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
