@@ -17,29 +17,24 @@ struct PageTimelineCheck {
         webKit.add(webKit: ["type": "RecalculateStyles", "startTime": 1.030, "endTime": 1.031])
         check(near(webKit.time[.script], 4) && near(webKit.time[.layout], 2) && near(webKit.time[.paint], 3) && near(webKit.time[.style], 1), "each stretch counts once, for the innermost work")
         check(near(webKit.time[.other], 11) && near(webKit.total, 21), "what's left of a frame is other work")
-        check(webKit.frames == 0, "WebKit's records don't count frames")
+        check(webKit.frames == 0, "the records don't count frames")
         webKit.setFrames(json: "[58,41.5]")
         check(webKit.frames == 58 && near(webKit.longestFrame, 41.5), "the page's own count of frames is taken")
         webKit.setFrames(json: nil)
         check(webKit.frames == 58, "a count that didn't come back changes nothing")
 
-        // Chromium: the same shape as trace events in microseconds, with another thread's work to leave out.
-        func event(_ name: String, _ start: Double, _ length: Double, thread: Int = 1) -> [String: Any] {
-            ["name": name, "ph": "X", "ts": start, "dur": length, "pid": 7, "tid": thread]
+        // Chromium: the page's counts in seconds at the start and the end; what counts is what was added between.
+        func metrics(_ values: [String: Double]) -> [String: Any] {
+            ["metrics": values.map { ["name": $0.key, "value": $0.value] }]
         }
-        let chromium = PageTimeline(chromium: [
-            event("RunTask", 0, 20_000),
-            event("FunctionCall", 1_000, 6_000), event("Layout", 3_000, 2_000),
-            event("Paint", 10_000, 3_000),
-            event("UpdateLayoutTree", 30_000, 1_000),
-            event("RasterTask", 5_000, 50_000, thread: 2),
-            ["name": "DrawFrame", "ph": "I", "ts": 16_000.0, "pid": 7, "tid": 3],
-            ["name": "DrawFrame", "ph": "I", "ts": 49_000.0, "pid": 7, "tid": 3],
-            ["name": "DrawFrame", "ph": "I", "ts": 33_000.0, "pid": 7, "tid": 3],
-        ])
-        check(near(chromium.time[.script], 4) && near(chromium.time[.layout], 2) && near(chromium.time[.paint], 3) && near(chromium.time[.style], 1) && near(chromium.time[.other], 11), "trace events nest by time on the page's main thread; other threads are left out")
-        check(chromium.frames == 3 && near(chromium.longestFrame, 17), "frames come from their draw marks, in time order")
-        check(PageTimeline(chromium: []).total == 0, "no events, an empty timeline")
+        let start = metrics(["ScriptDuration": 1.000, "V8CompileDuration": 0.100, "RecalcStyleDuration": 0.200, "LayoutDuration": 0.300, "TaskOtherDuration": 0.400, "TaskDuration": 2.000])
+        let end = metrics(["ScriptDuration": 1.003, "V8CompileDuration": 0.101, "RecalcStyleDuration": 0.201, "LayoutDuration": 0.302, "TaskOtherDuration": 0.411, "TaskDuration": 2.018])
+        let chromium = PageTimeline(chromium: end, since: start)
+        check(near(chromium.time[.script], 4) && near(chromium.time[.layout], 2) && near(chromium.time[.style], 1) && near(chromium.time[.other], 11) && near(chromium.total, 18), "each kind of work is what its count grew by; compiling is script")
+        check(chromium.time[.paint] == nil, "Chromium keeps no count of paint")
+        check(near(PageTimeline(chromium: end, since: nil).time[.layout], 302), "with no counts from the start, the counts are taken as they are")
+        check(near(PageTimeline(chromium: start, since: end).total, 0), "a count that went back counts as nothing")
+        check(PageTimeline(chromium: nil, since: start).time.isEmpty, "no counts, an empty timeline")
         print("Page timeline checks passed.")
     }
 

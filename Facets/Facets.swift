@@ -141,11 +141,10 @@ final class Facets {
     /// Panes whose script time is being recorded, and for WebKit panes what to call when the recording comes back.
     var profiling: Set<Pane.ID> = []
     @ObservationIgnored private var profileReplies: [Pane.ID: (CPUProfile) -> Void] = [:]
-    /// A recording's timeline as it comes in: built record by record for WebKit, kept as trace events for Chromium
-    /// until the trace is complete, when `timelineReplies` is called.
+    /// A WebKit pane's timeline as its recording comes in, record by record; for a Chromium pane, its page's counts
+    /// of time at the start of the recording, to take from the counts at its end.
     @ObservationIgnored private var timelines: [Pane.ID: PageTimeline] = [:]
-    @ObservationIgnored private var traces: [Pane.ID: [[String: Any]]] = [:]
-    @ObservationIgnored private var timelineReplies: [Pane.ID: (PageTimeline) -> Void] = [:]
+    @ObservationIgnored private var metricsAtStart: [Pane.ID: [String: Any]] = [:]
     /// Panes waiting for an element to be clicked on their page, and for each pane the element last picked that way.
     var picking: Set<Pane.ID> = []
     var picked: [Pane.ID: Int] = [:]
@@ -332,10 +331,6 @@ final class Facets {
             profileReplies.removeValue(forKey: pane)?(CPUProfile(webKit: params))
         } else if method == "Timeline.eventRecorded", profiling.contains(pane), let record = params["record"] as? [String: Any] {
             timelines[pane, default: PageTimeline()].add(webKit: record)
-        } else if method == "Tracing.dataCollected", let events = params["value"] as? [[String: Any]] {
-            traces[pane, default: []] += events
-        } else if method == "Tracing.tracingComplete" {
-            timelineReplies.removeValue(forKey: pane)?(PageTimeline(chromium: traces.removeValue(forKey: pane) ?? []))
         } else if method == "Overlay.inspectNodeRequested", let node = params["backendNodeId"] {
             // Chromium names the clicked element by an id the document doesn't use; asking for its node sends the
             // nodes on the way down to it.
@@ -448,8 +443,7 @@ final class Facets {
         profiling.remove(pane)
         profileReplies[pane] = nil
         timelines[pane] = nil
-        traces[pane] = nil
-        timelineReplies[pane] = nil
+        metricsAtStart[pane] = nil
         pageCounts[pane] = nil
     }
 
@@ -535,11 +529,16 @@ final class Facets {
     func startRecording(_ pane: Pane.ID) {
         profiling.insert(pane)
         timelines[pane] = nil
-        traces[pane] = nil
+        metricsAtStart[pane] = nil
         if chromiumViews[pane] != nil {
             inspector(pane, send: "Profiler.enable") { _ in }
             inspector(pane, send: "Profiler.start") { _ in }
-            inspector(pane, send: "Tracing.start", params: ["transferMode": "ReportEvents", "traceConfig": ["includedCategories": ["devtools.timeline", "disabled-by-default-devtools.timeline.frame"]]]) { _ in }
+            // The page's own counts of its time, not a trace: Chromium records one trace at a time, of one page, so
+            // a second Chromium pane would get none.
+            inspector(pane, send: "Performance.enable") { [weak self] _ in
+                self?.inspector(pane, send: "Performance.getMetrics") { self?.metricsAtStart[pane] = $0 }
+            }
+            inspector(pane, send: "Runtime.evaluate", params: ["expression": PageTimeline.frameCounter]) { _ in }
         } else {
             inspector(pane, send: "ScriptProfiler.startTracking", params: ["includeSamples": true]) { _ in }
             // Only the timeline's own records: left to itself WebKit also takes screenshots and more while recording.
@@ -554,9 +553,14 @@ final class Facets {
         if chromiumViews[pane] != nil {
             profiling.remove(pane)
             inspector(pane, send: "Profiler.stop") { profile(CPUProfile(chromium: $0)) }
-            // The trace arrives as events, then an event that says it's complete.
-            timelineReplies[pane] = timeline
-            inspector(pane, send: "Tracing.end") { _ in }
+            inspector(pane, send: "Performance.getMetrics") { [weak self] metrics in
+                var recorded = PageTimeline(chromium: metrics, since: self?.metricsAtStart.removeValue(forKey: pane))
+                self?.inspector(pane, send: "Performance.disable") { _ in }
+                self?.evaluate(PageTimeline.frameCount, in: pane) { count in
+                    recorded.setFrames(json: count)
+                    timeline(recorded)
+                }
+            }
         } else {
             // WebKit sends the script recording as an event once it has stopped; its timeline has come in all along.
             profileReplies[pane] = profile

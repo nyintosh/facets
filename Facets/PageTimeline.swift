@@ -23,9 +23,9 @@ struct PageTimeline: Equatable {
         time.values.reduce(0, +)
     }
 
-    // MARK: - WebKit
+    // MARK: - Frames
 
-    /// WebKit's records don't say when frames were drawn, so a WebKit page counts its own while it's recorded: this
+    /// Neither engine says here when frames were drawn, so a page counts its own while it's recorded: this
     /// JavaScript starts the count, on the page's animation frames.
     static let frameCounter = """
     window.__facetsFrames = { count: -1, longest: 0, last: performance.now() };
@@ -44,12 +44,14 @@ struct PageTimeline: Equatable {
     (() => { const frames = window.__facetsFrames; window.__facetsFrames = undefined; return JSON.stringify(frames ? [frames.count, frames.longest] : [0, 0]); })()
     """
 
-    /// Takes the frames a WebKit page counted, from `frameCount`'s JSON text.
+    /// Takes the frames a page counted, from `frameCount`'s JSON text.
     mutating func setFrames(json: Any?) {
         guard let text = json as? String, let counted = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Double], counted.count == 2 else { return }
         frames = Int(counted[0])
         longestFrame = counted[1]
     }
+
+    // MARK: - WebKit
 
     /// Adds a record from WebKit's `Timeline.eventRecorded` event: a tree of records, each with its type and its
     /// start and end in seconds. Frames are counted apart (`frameCounter`).
@@ -79,55 +81,26 @@ struct PageTimeline: Equatable {
 
     // MARK: - Chromium
 
-    /// From the trace events of Chromium's `Tracing.dataCollected`: each a named stretch of a thread's time, in
-    /// microseconds, nested by when it ran. Only the page's main thread counts, the one that runs its layout.
-    init(chromium events: [[String: Any]]) {
-        func number(_ event: [String: Any], _ key: String) -> Double? { (event[key] as? NSNumber)?.doubleValue }
-        func thread(_ event: [String: Any]) -> String { "\(event["pid"] ?? "") \(event["tid"] ?? "")" }
-        // The main thread is the one with the most of the work only it does.
-        var counts: [String: Int] = [:]
-        for event in events where Self.work(chromium: event["name"] as? String ?? "") != .other {
-            counts[thread(event), default: 0] += 1
+    /// From two results of Chromium's `Performance.getMetrics`, at the start and the end of the recording: each
+    /// counts, in seconds, the page's time in one kind of work, nested work taken out of what holds it. Compiling
+    /// script counts as script. Chromium keeps no count of paint, which is part of the other work, and none of the
+    /// frames drawn, so the page counts its own, as a WebKit page does (`frameCounter`).
+    init(chromium metrics: [String: Any]?, since start: [String: Any]?) {
+        func seconds(_ result: [String: Any]?, _ name: String) -> Double {
+            let metric = (result?["metrics"] as? [[String: Any]])?.first { $0["name"] as? String == name }
+            return (metric?["value"] as? NSNumber)?.doubleValue ?? 0
         }
-        guard let main = counts.max(by: { $0.value < $1.value })?.key else { return }
-        // Frames are marked as moments, on whichever thread draws them.
-        let draws = events.filter { $0["name"] as? String == "DrawFrame" }.compactMap { number($0, "ts") }.sorted()
-        frames = draws.count
-        longestFrame = zip(draws, draws.dropFirst()).map { ($1 - $0) / 1000 }.max() ?? 0
-        // Each stretch's own time is what the stretches inside it don't account for.
-        let stretches = events
-            .filter { $0["ph"] as? String == "X" && thread($0) == main }
-            .compactMap { event -> (start: Double, end: Double, work: Work)? in
-                guard let start = number(event, "ts"), let length = number(event, "dur") else { return nil }
-                return (start, start + length, Self.work(chromium: event["name"] as? String ?? ""))
-            }
-            .sorted { ($0.start, -$0.end) < ($1.start, -$1.end) }
-        var open: [(end: Double, work: Work, inside: Double, start: Double)] = []
-        func close(until time: Double) {
-            while let last = open.last, last.end <= time {
-                open.removeLast()
-                self.time[last.work, default: 0] += max(last.end - last.start - last.inside, 0) / 1000
-                if !open.isEmpty {
-                    open[open.count - 1].inside += last.end - last.start
-                }
-            }
+        func spent(_ names: String...) -> Double {
+            names.reduce(0) { $0 + max(seconds(metrics, $1) - seconds(start, $1), 0) } * 1000
         }
-        for stretch in stretches {
-            close(until: stretch.start)
-            open.append((stretch.end, stretch.work, 0, stretch.start))
-        }
-        close(until: .infinity)
+        guard metrics != nil else { return }
+        time = [
+            .script: spent("ScriptDuration", "V8CompileDuration"),
+            .style: spent("RecalcStyleDuration"),
+            .layout: spent("LayoutDuration"),
+            .other: spent("TaskOtherDuration"),
+        ]
     }
 
     init() {}
-
-    private static func work(chromium name: String) -> Work {
-        switch name {
-        case "EvaluateScript", "FunctionCall", "TimerFire", "EventDispatch", "FireAnimationFrame", "v8.compile", "V8.GC_MC_BACKGROUND_MARKING", "MinorGC", "MajorGC", "RunMicrotasks", "XHRReadyStateChange", "XHRLoad": .script
-        case "UpdateLayoutTree", "RecalculateStyles", "ParseAuthorStyleSheet": .style
-        case "Layout": .layout
-        case "Paint", "PrePaint", "Layerize", "Commit", "CompositeLayers", "PaintImage", "RasterTask": .paint
-        default: .other
-        }
-    }
 }
