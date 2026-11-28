@@ -247,6 +247,20 @@ struct PaneView: View {
                 withAnimation(Motion.quick) { pane.touchInput = !pane.usesTouch }
             }
             .foregroundStyle(pane.usesTouch ? Color.accentColor : .secondary)
+            Menu {
+                CaptureMenuItems(facets: facets, panes: [pane])
+            } label: {
+                Label("Screenshot", systemImage: "camera")
+                    .labelStyle(.iconOnly)
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.borderless)
+            .frame(width: Self.buttonSize, height: Self.buttonSize)
+            .contentShape(.rect)
+            .pointerStyle(.link)
+            .disabled(facets.url == nil)
+            .help("Screenshot")
             if let device, device.simulator != nil {
                 if openingSimulator {
                     ProgressView()
@@ -300,6 +314,10 @@ struct PaneView: View {
                     pane.unfolded.toggle()
                 }
             }
+            Menu("Screenshot") {
+                CaptureMenuItems(facets: facets, panes: [pane])
+            }
+            .disabled(facets.url == nil)
             if withRemove {
                 Divider()
                 Button("Remove Device", role: .destructive, action: remove)

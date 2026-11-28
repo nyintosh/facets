@@ -95,6 +95,25 @@ struct ContentView: View {
                 }
             }
             .animation(Motion.quick, value: facets.panes.isEmpty)
+            // What the app just did, for a moment.
+            .overlay(alignment: .top) {
+                if let notice = facets.notice {
+                    Text(notice)
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .glassEffect(.regular, in: .capsule)
+                        .padding(.top, 10)
+                        .transition(Motion.settle)
+                        .task(id: notice) {
+                            try? await Task.sleep(for: .seconds(2.5))
+                            if !Task.isCancelled {
+                                facets.notice = nil
+                            }
+                        }
+                }
+            }
+            .animation(Motion.quick, value: facets.notice)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if facets.showsTools {
@@ -134,6 +153,14 @@ struct ContentView: View {
             }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    CaptureMenuItems(facets: facets, panes: facets.panes)
+                } label: {
+                    Label("Screenshot All Devices", systemImage: "camera")
+                }
+                .menuIndicator(.hidden)
+                .help("Screenshot All Devices")
+                .disabled(facets.url == nil || facets.panes.isEmpty)
                 Button("Arrange Panes", systemImage: "rectangle.3.group") { facets.arrangeRequests += 1 }
                     .help("Arrange Panes")
                     .disabled(facets.panes.count < 2)

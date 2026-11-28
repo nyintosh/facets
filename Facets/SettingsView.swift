@@ -104,6 +104,7 @@ private struct GeneralSettings: View {
     @AppStorage(StartPage.key) private var startPage = StartPage.empty
     @AppStorage(SearchEngine.key) private var searchEngine = SearchEngine.google
     @AppStorage(AddressField.showsFullAddressKey) private var showsFullAddress = false
+    @AppStorage(Capture.folderKey) private var screenshotFolder = URL.downloadsDirectory.path
 
     var body: some View {
         @Bindable var facets = facets
@@ -118,6 +119,28 @@ private struct GeneralSettings: View {
                 Toggle("Show full website address", isOn: $showsFullAddress)
             } footer: {
                 Text("Your devices and their order always come back. Text that isn't a website name is searched for.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("Save screenshots to") {
+                    HStack {
+                        Text(URL(fileURLWithPath: screenshotFolder).lastPathComponent)
+                            .foregroundStyle(.secondary)
+                            .help(screenshotFolder)
+                        Button("Choose…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseDirectories = true
+                            panel.canChooseFiles = false
+                            panel.canCreateDirectories = true
+                            panel.directoryURL = URL(fileURLWithPath: screenshotFolder)
+                            if panel.runModal() == .OK, let folder = panel.url {
+                                screenshotFolder = folder.path
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text("A screenshot is the page only, at the device’s real pixel size. Copy puts it on the clipboard; Save puts it here, named by site, device and time.")
                     .foregroundStyle(.secondary)
             }
             Section {

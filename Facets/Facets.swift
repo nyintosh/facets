@@ -74,6 +74,8 @@ final class Facets {
     /// Counts History › Clear History requests; the window asks how much to clear on each one.
     var clearHistoryRequests = 0
 
+    /// What the app just did, said briefly over the panes (a screenshot copied or saved); it goes by itself.
+    var notice: String?
     /// Counts File › Open Location requests; the address field takes focus on each one.
     var addressRequests = 0
     /// Counts View › Arrange Panes requests; the window, which knows its size, arranges on each one.

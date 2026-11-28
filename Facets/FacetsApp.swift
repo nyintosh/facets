@@ -59,6 +59,10 @@ struct FacetsCommands: Commands {
             Menu("Add Device") {
                 DeviceMenuItems { facets.addPane($0) }
             }
+            Menu("Screenshot All Devices") {
+                CaptureMenuItems(facets: facets, panes: facets.panes)
+            }
+            .disabled(facets.url == nil || facets.panes.isEmpty)
         }
         CommandGroup(before: .toolbar) {
             Button("Stop", action: facets.stopLoading)
