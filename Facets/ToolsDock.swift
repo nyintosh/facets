@@ -8,6 +8,8 @@ struct ToolsDock: View {
     /// The height when the current resize began; the drag moves the edge from there.
     @State private var heightAtDragStart: Double?
     @State private var filter = ""
+    /// The kind of request the Network tab shows; every kind when nil.
+    @State private var kind: NetworkRequest.Kind?
 
     private static let heights = 120.0...720.0
     private static let filterWidth: CGFloat = 180
@@ -26,6 +28,17 @@ struct ToolsDock: View {
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
                     .frame(width: Self.filterWidth)
+                if facets.toolsTab == .network {
+                    Picker("Type", selection: $kind) {
+                        Text("All Types").tag(NetworkRequest.Kind?.none)
+                        Divider()
+                        ForEach(NetworkRequest.Kind.allCases) { Text($0.rawValue).tag(Optional($0)) }
+                    }
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .fixedSize()
+                }
                 Picker("Device", selection: $facets.toolsDevice) {
                     Text("All Devices").tag(Pane.ID?.none)
                     Divider()
@@ -37,26 +50,25 @@ struct ToolsDock: View {
                 .controlSize(.small)
                 .labelsHidden()
                 .fixedSize()
-                Button("Clear Console", systemImage: "trash") {
-                    if let shown {
-                        facets.consoles[shown.id] = nil
-                    } else {
-                        facets.consoles = [:]
-                    }
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Clear Console")
+                Button(clearTitle, systemImage: "trash") { clear(shown) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(clearTitle)
             }
             .padding(.horizontal, Self.inset)
             .padding(.vertical, 5)
             Divider()
-            ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device))
-            Divider()
-            ConsolePrompt(placeholder: shown.map { "Run JavaScript in \($0.device)" } ?? "Run JavaScript in every device") { code in
-                for pane in facets.panes where shown == nil || pane.id == shown?.id {
-                    facets.run(code, in: pane.id)
+            switch facets.toolsTab {
+            case .console:
+                ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device))
+                Divider()
+                ConsolePrompt(placeholder: shown.map { "Run JavaScript in \($0.device)" } ?? "Run JavaScript in every device") { code in
+                    for pane in facets.panes where shown == nil || pane.id == shown?.id {
+                        facets.run(code, in: pane.id)
+                    }
                 }
+            case .network:
+                NetworkView(shown: shown, filter: filter, kind: kind)
             }
         }
         .frame(height: height)
@@ -77,6 +89,31 @@ struct ToolsDock: View {
                         }
                         .onEnded { _ in heightAtDragStart = nil }
                 )
+        }
+    }
+
+    private var clearTitle: String {
+        switch facets.toolsTab {
+        case .console: "Clear Console"
+        case .network: "Clear Requests"
+        }
+    }
+
+    /// Clears the open tab, for the device shown or every device.
+    private func clear(_ shown: Pane?) {
+        switch facets.toolsTab {
+        case .console:
+            if let shown {
+                facets.consoles[shown.id] = nil
+            } else {
+                facets.consoles = [:]
+            }
+        case .network:
+            if let shown {
+                facets.networkLogs[shown.id] = nil
+            } else {
+                facets.networkLogs = [:]
+            }
         }
     }
 

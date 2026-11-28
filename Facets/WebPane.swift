@@ -125,7 +125,14 @@ struct WebPane: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.configuration.userContentController.add(context.coordinator, name: PaneScript.channel)
-        (webView.value(forKey: "_inspector") as? NSObject)?.perform(Selector(("setDelegate:")), with: facets.webInspectorWindow)
+        let inspector = WebKitInspector(webView: webView)
+        inspector.event = { [facets, id = pane.id] method, params in
+            facets.inspectorEvent(method, params, from: id)
+        }
+        facets.webKitInspectors[pane.id] = inspector
+        if facets.showsTools {
+            inspector.connect()
+        }
         facets.webViews[pane.id] = webView
         let report: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
             facets.loadingChanged(id, progress: webView.estimatedProgress, loading: webView.isLoading)
@@ -154,6 +161,8 @@ struct WebPane: NSViewRepresentable {
         view.webView.stopLoading()
         view.webView.configuration.userContentController.removeScriptMessageHandler(forName: PaneScript.channel)
         coordinator.facets.webViews[coordinator.paneID] = nil
+        coordinator.facets.webKitInspectors.removeValue(forKey: coordinator.paneID)?.close()
+        coordinator.facets.networkLogs[coordinator.paneID] = nil
         coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
         coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
         coordinator.facets.loadErrors[coordinator.paneID] = nil
@@ -179,7 +188,16 @@ struct WebPane: NSViewRepresentable {
         }
         if let url, coordinator.loaded != url {
             coordinator.loaded = url
-            webView.load(URLRequest(url: url))
+            // With the tools open, the load waits for the pane's inspector, so the Network tab has its first requests.
+            let load = { [weak webView, weak coordinator] in
+                guard coordinator?.loaded == url else { return }
+                _ = webView?.load(URLRequest(url: url))
+            }
+            if let inspector = facets.webKitInspectors[pane.id] {
+                inspector.afterConnecting(load)
+            } else {
+                load()
+            }
         }
     }
 

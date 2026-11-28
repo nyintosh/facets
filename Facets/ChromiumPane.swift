@@ -66,9 +66,12 @@ struct ChromiumPane: NSViewRepresentable {
                 facets.log(entry, in: id)
                 return
             }
-            guard method == "Runtime.bindingCalled",
-                  let event = try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any],
-                  event["name"] as? String == PaneScript.channel,
+            guard let event = try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any] else { return }
+            guard method == "Runtime.bindingCalled" else {
+                facets.inspectorEvent(method, event, from: id)
+                return
+            }
+            guard event["name"] as? String == PaneScript.channel,
                   let payload = event["payload"] as? String,
                   let message = PaneMessage(payload) else { return }
             facets.received(message, from: id)
@@ -79,6 +82,7 @@ struct ChromiumPane: NSViewRepresentable {
         view.sendDevToolsMethod("Page.enable", params: [:])
         view.sendDevToolsMethod("Runtime.enable", params: [:])
         view.sendDevToolsMethod("Log.enable", params: [:])
+        view.sendDevToolsMethod("Network.enable", params: [:])
         view.sendDevToolsMethod("Runtime.addBinding", params: ["name": PaneScript.channel])
         view.sendDevToolsMethod("Page.addScriptToEvaluateOnNewDocument", params: ["source": PaneScript.chromium])
         update(view, context: context)
@@ -92,6 +96,7 @@ struct ChromiumPane: NSViewRepresentable {
     static func dismantleNSView(_ view: ChromiumView, coordinator: Coordinator) {
         view.close()
         coordinator.facets.chromiumViews[coordinator.paneID] = nil
+        coordinator.facets.networkLogs[coordinator.paneID] = nil
         coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
         coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
         coordinator.facets.loadErrors[coordinator.paneID] = nil

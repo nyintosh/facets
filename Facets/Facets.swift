@@ -26,6 +26,7 @@ struct Pane: Identifiable, Codable, Hashable {
 /// The developer tools' tabs.
 enum ToolTab: String, CaseIterable, Identifiable {
     case console = "Console"
+    case network = "Network"
 
     var id: Self { self }
 }
@@ -37,6 +38,9 @@ final class Facets {
     var url: URL? {
         didSet {
             save()
+            if url != oldValue {
+                networkLogs = [:]
+            }
             if let url, url != oldValue {
                 history.visited(url)
                 Simulator.follow(url, in: simulators)
@@ -48,7 +52,15 @@ final class Facets {
     /// Scrolling one pane scrolls the others to the same point of the page.
     var syncScrolling: Bool { didSet { save() } }
     /// The developer tools docked under the panes, the tab they're on, and the device they show (every device when nil).
-    var showsTools: Bool { didSet { save() } }
+    var showsTools: Bool {
+        didSet {
+            save()
+            // WebKit's inspectors connect when the tools first show, and stay connected.
+            if showsTools {
+                webKitInspectors.values.forEach { $0.connect() }
+            }
+        }
+    }
     var toolsTab = ToolTab.console
     var toolsDevice: Pane.ID?
     /// The simulators opened from panes, which follow the page the panes show.
@@ -71,12 +83,14 @@ final class Facets {
     var loadErrors: [Pane.ID: LoadError] = [:]
     /// Each pane's console, cleared when it opens a new page.
     var consoles: [Pane.ID: [ConsoleEntry]] = [:]
+    /// Each pane's requests since the site was opened or reloaded.
+    var networkLogs: [Pane.ID: NetworkLog] = [:]
 
     /// The pane browsers, for the toolbar's back, forward and reload.
     @ObservationIgnored var webViews: [Pane.ID: WKWebView] = [:]
     @ObservationIgnored var chromiumViews: [Pane.ID: ChromiumView] = [:]
-    /// The delegate every pane's Web Inspector shares; WebKit holds it weakly.
-    @ObservationIgnored let webInspectorWindow = WebInspectorWindow()
+    /// Each WebKit pane's inspector protocol; Chromium panes have theirs in their view.
+    @ObservationIgnored var webKitInspectors: [Pane.ID: WebKitInspector] = [:]
 
     private struct Saved: Codable {
         var url: URL?
@@ -147,21 +161,25 @@ final class Facets {
     }
 
     func goBack() {
+        networkLogs = [:]
         webViews.values.forEach { $0.goBack() }
         chromiumViews.values.forEach { $0.goBack() }
     }
 
     func goForward() {
+        networkLogs = [:]
         webViews.values.forEach { $0.goForward() }
         chromiumViews.values.forEach { $0.goForward() }
     }
 
     func reload() {
+        networkLogs = [:]
         webViews.values.forEach { $0.reload() }
         chromiumViews.values.forEach { $0.reload() }
     }
 
     func reloadFromOrigin() {
+        networkLogs = [:]
         webViews.values.forEach { $0.reloadFromOrigin() }
         chromiumViews.values.forEach { $0.reloadFromOrigin() }
     }
@@ -209,9 +227,28 @@ final class Facets {
     func inspect(_ pane: Pane.ID) {
         if let view = chromiumViews[pane] {
             view.showDevTools()
-        } else if let webView = webViews[pane] {
-            // WebKit has no public way for an app to open Web Inspector; this is WebKit's own inspector object.
-            (webView.value(forKey: "_inspector") as? NSObject)?.perform(Selector(("show")))
+        } else {
+            webKitInspectors[pane]?.show()
+        }
+    }
+
+    /// An inspector protocol event from a pane's page, in either engine.
+    func inspectorEvent(_ method: String, _ params: [String: Any], from pane: Pane.ID) {
+        if method.hasPrefix("Network.") {
+            networkLogs[pane, default: NetworkLog()].apply(method, params)
+        }
+    }
+
+    /// Sends an inspector protocol command to a pane's page, in either engine; `reply` gets its result, or nil.
+    func inspector(_ pane: Pane.ID, send method: String, params: [String: Any] = [:], reply: @escaping ([String: Any]?) -> Void) {
+        if let view = chromiumViews[pane] {
+            view.sendDevToolsMethod(method, params: params) { success, result in
+                reply(success ? (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any] : nil)
+            }
+        } else if let inspector = webKitInspectors[pane] {
+            inspector.send(method, params: params, reply: reply)
+        } else {
+            reply(nil)
         }
     }
 
@@ -261,13 +298,5 @@ final class Facets {
         guard let url else { return nil }
         let host = url.host() ?? url.absoluteString
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
-}
-
-/// WebKit docks Web Inspector inside a pane tall enough to hold it, such as an iPad's; this moves it to a window of its
-/// own as soon as it has loaded, as on an iPhone. Its own buttons can still dock it.
-final class WebInspectorWindow: NSObject {
-    @objc(inspectorFrontendLoaded:) func inspectorFrontendLoaded(_ inspector: NSObject) {
-        inspector.perform(Selector(("detach")))
     }
 }
