@@ -240,10 +240,9 @@ struct PaneView: View {
 
     private func deviceButtons(_ device: Device?) -> some View {
         HStack(spacing: 6) {
-            iconButton(inspectTitle(device), symbol: "chevron.left.forwardslash.chevron.right") {
-                facets.inspect(pane.id)
+            iconButton("Inspect", symbol: "chevron.left.forwardslash.chevron.right") {
+                withAnimation(Motion.layout) { facets.showTools(.elements, for: pane.id) }
             }
-            .disabled(!canInspect)
             iconButton(pane.usesTouch ? "Turn Off Touch" : "Turn On Touch", symbol: "hand.tap") {
                 withAnimation(Motion.quick) { pane.touchInput = !pane.usesTouch }
             }
@@ -276,23 +275,12 @@ struct PaneView: View {
         }
     }
 
-    /// There's a page to inspect once the pane's browser exists.
-    private var canInspect: Bool {
-        facets.webViews[pane.id] != nil || facets.chromiumViews[pane.id] != nil
-    }
-
-    private func inspectTitle(_ device: Device?) -> String {
-        let engine = device.map { Identity.of($0, pane.browser).engine }
-        return engine == .chromium ? "Inspect with Chrome DevTools" : "Inspect with Web Inspector"
-    }
-
     /// The device's buttons as one menu, for a bar too narrow for them.
     private func moreMenu(_ device: Device?, withRemove: Bool) -> some View {
         Menu {
-            Button(inspectTitle(device)) {
-                facets.inspect(pane.id)
+            Button("Inspect") {
+                withAnimation(Motion.layout) { facets.showTools(.elements, for: pane.id) }
             }
-            .disabled(!canInspect)
             Button(pane.usesTouch ? "Turn Off Touch" : "Turn On Touch") {
                 withAnimation(Motion.quick) { pane.touchInput = !pane.usesTouch }
             }

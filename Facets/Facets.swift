@@ -25,6 +25,7 @@ struct Pane: Identifiable, Codable, Hashable {
 
 /// The developer tools' tabs.
 enum ToolTab: String, CaseIterable, Identifiable {
+    case elements = "Elements"
     case console = "Console"
     case network = "Network"
 
@@ -85,6 +86,12 @@ final class Facets {
     var consoles: [Pane.ID: [ConsoleEntry]] = [:]
     /// Each pane's requests since the site was opened or reloaded.
     var networkLogs: [Pane.ID: NetworkLog] = [:]
+    /// Each pane's document, once the Elements tab has asked for it; gone when the page loads another.
+    var domTrees: [Pane.ID: DOMTree] = [:]
+    /// Chromium panes whose DOM, CSS and Overlay domains are on, and each pane's style sheets by id, for naming where
+    /// a rule is written.
+    @ObservationIgnored var inspectedDocuments: Set<Pane.ID> = []
+    @ObservationIgnored var styleSheets: [Pane.ID: [String: String]] = [:]
 
     /// The pane browsers, for the toolbar's back, forward and reload.
     @ObservationIgnored var webViews: [Pane.ID: WKWebView] = [:]
@@ -224,7 +231,7 @@ final class Facets {
 
     /// Opens the pane engine's own inspector in a window of its own: Chrome DevTools for a Chromium pane, Web Inspector
     /// for a WebKit pane.
-    func inspect(_ pane: Pane.ID) {
+    func openInspector(_ pane: Pane.ID) {
         if let view = chromiumViews[pane] {
             view.showDevTools()
         } else {
@@ -236,6 +243,68 @@ final class Facets {
     func inspectorEvent(_ method: String, _ params: [String: Any], from pane: Pane.ID) {
         if method.hasPrefix("Network.") {
             networkLogs[pane, default: NetworkLog()].apply(method, params)
+        } else if method == "DOM.documentUpdated" {
+            domTrees[pane] = nil
+        } else if method.hasPrefix("DOM.") {
+            domTrees[pane]?.apply(method, params)
+        } else if method == "CSS.styleSheetAdded", let header = params["header"] as? [String: Any], let id = header["styleSheetId"] as? String {
+            styleSheets[pane, default: [:]][id] = header["sourceURL"] as? String
+        }
+    }
+
+    /// Asks a pane for its document, for the Elements tab.
+    func loadDocument(_ pane: Pane.ID) {
+        // Chromium sends DOM and CSS data only with their domains on; WebKit's are on from its inspector connecting.
+        if chromiumViews[pane] != nil, inspectedDocuments.insert(pane).inserted {
+            for domain in ["DOM", "CSS", "Overlay"] {
+                inspector(pane, send: "\(domain).enable") { _ in }
+            }
+        }
+        inspector(pane, send: "DOM.getDocument") { [weak self] result in
+            if let root = result?["root"] as? [String: Any] {
+                self?.domTrees[pane] = DOMTree(document: root)
+            }
+        }
+    }
+
+    /// Asks for a node's children; they arrive as a `DOM.setChildNodes` event.
+    func requestChildren(of node: Int, in pane: Pane.ID) {
+        inspector(pane, send: "DOM.requestChildNodes", params: ["nodeId": node]) { _ in }
+    }
+
+    /// Highlights an element on its pane's page, with its size and its margin, border and padding, or clears the
+    /// highlight. The engine draws it over the page.
+    func highlight(_ node: Int?, in pane: Pane.ID) {
+        // The same commands, in the Overlay domain in Chromium and the DOM domain in WebKit.
+        let domain = chromiumViews[pane] != nil ? "Overlay" : "DOM"
+        if let node {
+            inspector(pane, send: "\(domain).highlightNode", params: ["nodeId": node, "highlightConfig": Self.highlightColors]) { _ in }
+        } else {
+            inspector(pane, send: "\(domain).hideHighlight") { _ in }
+        }
+    }
+
+    /// Browsers' own highlight colours: blue content, green padding, yellow border, orange margin.
+    private static let highlightColors: [String: Any] = [
+        "showInfo": true,
+        "contentColor": ["r": 111, "g": 168, "b": 220, "a": 0.66],
+        "paddingColor": ["r": 147, "g": 196, "b": 125, "a": 0.55],
+        "borderColor": ["r": 255, "g": 229, "b": 153, "a": 0.66],
+        "marginColor": ["r": 246, "g": 178, "b": 107, "a": 0.66],
+    ]
+
+    /// An element's rules and computed properties.
+    func styles(of node: Int, in pane: Pane.ID, reply: @escaping ([StyleRule], [StyleRule.Property]) -> Void) {
+        inspector(pane, send: "CSS.getInlineStylesForNode", params: ["nodeId": node]) { [weak self] inline in
+            self?.inspector(pane, send: "CSS.getMatchedStylesForNode", params: ["nodeId": node]) { matched in
+                self?.inspector(pane, send: "CSS.getComputedStyleForNode", params: ["nodeId": node]) { computed in
+                    let sheets = self?.styleSheets[pane] ?? [:]
+                    let rules = StyleRule.rules(inline: inline, matched: matched) { sheets[$0] }
+                        // Not the site's: the touch layer's cursor.
+                        .filter { $0.selector != PaneScript.touchCursorSelector || $0.properties.map(\.name) != ["cursor"] }
+                    reply(rules, StyleRule.computed(computed))
+                }
+            }
         }
     }
 

@@ -50,15 +50,35 @@ struct ToolsDock: View {
                 .controlSize(.small)
                 .labelsHidden()
                 .fixedSize()
-                Button(clearTitle, systemImage: "trash") { clear(shown) }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help(clearTitle)
+                if let clearTitle {
+                    Button(clearTitle, systemImage: "trash") { clear(shown) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help(clearTitle)
+                }
+                // The engine's own tools, for what these don't do yet.
+                Button(inspectorTitle(shown), systemImage: "arrow.up.forward.square") {
+                    if let shown {
+                        facets.openInspector(shown.id)
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(shown == nil)
+                .help(inspectorTitle(shown))
             }
             .padding(.horizontal, Self.inset)
             .padding(.vertical, 5)
             Divider()
             switch facets.toolsTab {
+            case .elements:
+                // One device's document at a time: the one chosen, or the first.
+                if let pane = shown ?? facets.panes.first {
+                    ElementsView(pane: pane, filter: filter)
+                        .id(pane.id)
+                } else {
+                    ContentUnavailableView("No Devices", systemImage: "rectangle.on.rectangle")
+                }
             case .console:
                 ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device))
                 Divider()
@@ -92,8 +112,14 @@ struct ToolsDock: View {
         }
     }
 
-    private var clearTitle: String {
+    private func inspectorTitle(_ shown: Pane?) -> String {
+        guard let shown, let device = Device.named(shown.device) else { return "Choose a device to open its browser’s own tools" }
+        return Identity.of(device, shown.browser).engine == .chromium ? "Open Chrome DevTools" : "Open Web Inspector"
+    }
+
+    private var clearTitle: String? {
         switch facets.toolsTab {
+        case .elements: nil
         case .console: "Clear Console"
         case .network: "Clear Requests"
         }
@@ -102,6 +128,8 @@ struct ToolsDock: View {
     /// Clears the open tab, for the device shown or every device.
     private func clear(_ shown: Pane?) {
         switch facets.toolsTab {
+        case .elements:
+            break
         case .console:
             if let shown {
                 facets.consoles[shown.id] = nil

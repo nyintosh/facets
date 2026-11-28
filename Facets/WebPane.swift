@@ -163,6 +163,8 @@ struct WebPane: NSViewRepresentable {
         coordinator.facets.webViews[coordinator.paneID] = nil
         coordinator.facets.webKitInspectors.removeValue(forKey: coordinator.paneID)?.close()
         coordinator.facets.networkLogs[coordinator.paneID] = nil
+        coordinator.facets.domTrees[coordinator.paneID] = nil
+        coordinator.facets.styleSheets[coordinator.paneID] = nil
         coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
         coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
         coordinator.facets.loadErrors[coordinator.paneID] = nil

@@ -6,6 +6,8 @@ import Foundation
 enum PaneScript {
     /// The WebKit message handler's name, and the Chromium binding's.
     static let channel = "facets"
+    /// The selector of the touch layer's own rule (the finger cursor, below), which the Elements tab leaves out.
+    static let touchCursorSelector = "html, html *"
 
     static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true)
     static let chromium = source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false)

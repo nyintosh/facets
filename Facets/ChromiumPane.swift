@@ -97,6 +97,9 @@ struct ChromiumPane: NSViewRepresentable {
         view.close()
         coordinator.facets.chromiumViews[coordinator.paneID] = nil
         coordinator.facets.networkLogs[coordinator.paneID] = nil
+        coordinator.facets.domTrees[coordinator.paneID] = nil
+        coordinator.facets.styleSheets[coordinator.paneID] = nil
+        coordinator.facets.inspectedDocuments.remove(coordinator.paneID)
         coordinator.facets.loadingChanged(coordinator.paneID, progress: 1, loading: false)
         coordinator.facets.historyChanged(coordinator.paneID, canGoBack: false, canGoForward: false)
         coordinator.facets.loadErrors[coordinator.paneID] = nil
