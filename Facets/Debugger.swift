@@ -104,3 +104,55 @@ struct ScopeVariable: Identifiable, Equatable {
         return value["subtype"] as? String ?? value["type"] as? String ?? ""
     }
 }
+
+/// A row of the Sources tab's outline: a site, a folder on it, or a script.
+struct SourceNode: Identifiable, Equatable {
+    /// The row's path from the top: the site, then each folder, then the file.
+    let id: String
+    var name: String
+    /// The script, for a file; nil for a site or a folder.
+    var script: SourceScript?
+    /// What a site or folder holds: folders first, then files, each by name.
+    var children: [SourceNode] = []
+
+    /// What a script at a site's root address is listed as, as browsers' tools do.
+    static let rootName = "(index)"
+
+    /// The scripts as an outline: each site, the folders of its addresses under it, the files in them.
+    static func outline(_ scripts: [SourceScript]) -> [SourceNode] {
+        var sites: [SourceNode] = []
+        for script in scripts {
+            let components = URLComponents(string: script.url)
+            let site = components?.host.map { host in components?.port.map { "\(host):\($0)" } ?? host } ?? "(no site)"
+            var folders = (components?.path ?? "").split(separator: "/").map(String.init)
+            // The page's own scripts have the page's address; at a site's root that leaves no file name.
+            let file = folders.isEmpty ? rootName : folders.removeLast()
+            insert(script, named: file, under: [site] + folders, at: "", into: &sites)
+        }
+        return sorted(sites)
+    }
+
+    private static func insert(_ script: SourceScript, named file: String, under path: [String], at prefix: String, into nodes: inout [SourceNode]) {
+        guard let first = path.first else {
+            // The same file loaded twice is two scripts; each gets a row.
+            nodes.append(SourceNode(id: "\(prefix)/\(file)#\(script.id)", name: file, script: script))
+            return
+        }
+        let id = "\(prefix)/\(first)"
+        if !nodes.contains(where: { $0.id == id }) {
+            nodes.append(SourceNode(id: id, name: first))
+        }
+        let index = nodes.firstIndex { $0.id == id }!
+        insert(script, named: file, under: Array(path.dropFirst()), at: id, into: &nodes[index].children)
+    }
+
+    private static func sorted(_ nodes: [SourceNode]) -> [SourceNode] {
+        nodes
+            .map { node in
+                var node = node
+                node.children = sorted(node.children)
+                return node
+            }
+            .sorted { ($0.script != nil ? 1 : 0, $0.name.lowercased()) < ($1.script != nil ? 1 : 0, $1.name.lowercased()) }
+    }
+}

@@ -31,6 +31,21 @@ struct DebuggerCheck {
         ]])
         check(chromium.map { "\($0.name)=\($0.value)" } == ["count=3", "label=\"Cart\"", "item=Object", "nothing=undefined"], "variables show as one line each")
         check(ScopeVariable.variables(["properties": [["name": "ok", "value": ["type": "boolean", "value": true]]]]).first?.value == "true", "WebKit's list is read too")
+        // The outline: sites, their folders, the files; folders before files, each by name.
+        let outline = SourceNode.outline([
+            ["scriptId": "1", "url": "https://shop.test/js/vendor/zepto.js"],
+            ["scriptId": "2", "url": "https://shop.test/js/app.js?v=3"],
+            ["scriptId": "3", "url": "https://shop.test/main.js"],
+            ["scriptId": "4", "url": "http://localhost:5173/src/App.tsx"],
+            ["scriptId": "5", "url": "https://shop.test/js/app.js?v=3"],
+            ["scriptId": "6", "url": "https://shop.test/"],
+        ].compactMap(SourceScript.init))
+        check(outline.map(\.name) == ["localhost:5173", "shop.test"], "one row for each site, a local server with its port")
+        let shop = outline[1]
+        check(shop.children.map(\.name) == ["js", "(index)", "main.js"] && shop.children[0].script == nil, "folders come before files; the page's own scripts are its index")
+        check(shop.children[0].children.map(\.name) == ["vendor", "app.js", "app.js"], "a folder holds its folders, then its files; a file loaded twice shows twice")
+        check(shop.children[0].children[0].children.first?.script?.id == "1" && outline[0].children[0].children[0].name == "App.tsx", "files sit in their folders")
+        check(Set(shop.children[0].children.map(\.id)).count == 3, "every row has its own id")
         print("Debugger checks passed.")
     }
 

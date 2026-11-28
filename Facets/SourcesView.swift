@@ -13,6 +13,8 @@ struct SourcesView: View {
     @State private var text: SourceText?
     /// Whether the script is shown tidied: one statement to a line. A minified script starts that way.
     @State private var tidied = false
+    /// The sites and folders of the outline the person shut.
+    @State private var closed: Set<String> = []
     /// The call the variables are shown for; the innermost when nil.
     @State private var frameID: String?
     @State private var variables: [ScopeVariable] = []
@@ -34,16 +36,10 @@ struct SourcesView: View {
         let pause = facets.pauses[pane.id]
         let frame = pause?.frames.first { $0.id == frameID } ?? pause?.frames.first
         HStack(spacing: 0) {
-            List(scripts, selection: $scriptID) { script in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(script.name)
-                        .lineLimit(1)
-                    Text(script.host)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            List(selection: $scriptID) {
+                ForEach(SourceNode.outline(scripts)) { site in
+                    row(site)
                 }
-                .help(script.url)
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
@@ -59,7 +55,8 @@ struct SourcesView: View {
                 }
             }
             SideDivider(width: $listWidth, range: Self.sideWidths, sideLeads: true) {
-                SideDivider.width(fitting: scripts.flatMap { [$0.name, $0.host] })
+                // The longest name at its depth in the outline.
+                Self.fittedWidth(SourceNode.outline(scripts), depth: 0)
             }
             VStack(spacing: 0) {
                 controls(paused: pause != nil)
@@ -112,6 +109,41 @@ struct SourcesView: View {
                 }
             }
         }
+    }
+
+    /// A site or folder, opened to show what it holds, or a script. Sites and folders start open; `closed` has the
+    /// ones the person shut.
+    private func row(_ node: SourceNode) -> AnyView {
+        if let script = node.script {
+            return AnyView(
+                Label(node.name, systemImage: "doc.text")
+                    .lineLimit(1)
+                    .help(script.url)
+                    .tag(script.id)
+            )
+        }
+        return AnyView(
+            DisclosureGroup(isExpanded: Binding { !closed.contains(node.id) } set: { open in
+                if open {
+                    closed.remove(node.id)
+                } else {
+                    closed.insert(node.id)
+                }
+            }) {
+                ForEach(node.children) { child in
+                    row(child)
+                }
+            } label: {
+                Label(node.name, systemImage: node.id.dropFirst().contains("/") ? "folder" : "globe")
+                    .lineLimit(1)
+            }
+        )
+    }
+
+    private static let depthIndent = 16.0
+
+    private static func fittedWidth(_ nodes: [SourceNode], depth: Int) -> Double {
+        nodes.map { max(SideDivider.width(fitting: [$0.name]) + Double(depth) * depthIndent + depthIndent, fittedWidth($0.children, depth: depth + 1)) }.max() ?? 0
     }
 
     private func controls(paused: Bool) -> some View {
