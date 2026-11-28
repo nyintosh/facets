@@ -89,6 +89,9 @@ struct ChromiumPane: NSViewRepresentable {
         if !facets.breakpoints.isEmpty {
             facets.debug(pane.id)
         }
+        if !facets.conditions.isDefault {
+            facets.applyConditions(to: pane.id)
+        }
         update(view, context: context)
         return view
     }

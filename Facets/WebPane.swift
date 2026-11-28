@@ -138,6 +138,9 @@ struct WebPane: NSViewRepresentable {
             facets.debug(pane.id)
         }
         facets.webViews[pane.id] = webView
+        if !facets.conditions.isDefault {
+            facets.applyConditions(to: pane.id)
+        }
         let report: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
             facets.loadingChanged(id, progress: webView.estimatedProgress, loading: webView.isLoading)
         }

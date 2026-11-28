@@ -91,6 +91,9 @@ struct FacetsCommands: Commands {
                 .keyboardShortcut("c", modifiers: [.command, .option])
             Button("Arrange Panes") { facets.arrangeRequests += 1 }
                 .disabled(facets.panes.count < 2)
+            Menu("Conditions") {
+                ConditionsMenuItems(facets: facets)
+            }
             Divider()
         }
         CommandMenu("History") {

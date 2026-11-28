@@ -161,6 +161,15 @@ struct ContentView: View {
                 .menuIndicator(.hidden)
                 .help("Screenshot All Devices")
                 .disabled(facets.url == nil || facets.panes.isEmpty)
+                Menu {
+                    ConditionsMenuItems(facets: facets)
+                } label: {
+                    // Filled while any condition is on.
+                    Label("Conditions", systemImage: facets.conditions.isDefault ? "circle.lefthalf.filled" : "circle.lefthalf.filled.inverse")
+                        .foregroundStyle(facets.conditions.isDefault ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                }
+                .menuIndicator(.hidden)
+                .help("Conditions")
                 Button("Arrange Panes", systemImage: "rectangle.3.group") { facets.arrangeRequests += 1 }
                     .help("Arrange Panes")
                     .disabled(facets.panes.count < 2)

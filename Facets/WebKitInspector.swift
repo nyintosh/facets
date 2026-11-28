@@ -57,9 +57,14 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
         webView?.value(forKey: "_inspector") as? NSObject
     }
 
+    /// Whether the inspector's frontend has been asked for; commands sent before it loads wait for it.
+    var isConnected: Bool {
+        inspector?.value(forKey: "isConnected") as? Bool == true
+    }
+
     /// Loads the inspector's frontend without showing it; once loaded it stays connected.
     func connect() {
-        guard frontend == nil, inspector?.value(forKey: "isConnected") as? Bool != true else { return }
+        guard frontend == nil, !isConnected else { return }
         inspector?.perform(Selector(("connect")))
     }
 
