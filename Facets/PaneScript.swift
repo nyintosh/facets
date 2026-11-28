@@ -8,6 +8,9 @@ enum PaneScript {
     static let channel = "facets"
     /// The selector of the touch layer's own rule (the finger cursor, below), which the Elements tab leaves out.
     static let touchCursorSelector = "html, html *"
+    /// The touch layer's cursor, a circle, and its address as a page asks for it, which the Network tab leaves out.
+    private static let touchCircle = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='10' fill='rgba(0,0,0,0.25)' stroke='white' stroke-width='2'/></svg>"
+    static let touchCursorAddress = "data:image/svg+xml," + touchCircle
 
     static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true)
     static let chromium = source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false)
@@ -121,7 +124,7 @@ enum PaneScript {
             window.addEventListener(type, event => { if (on) event.stopImmediatePropagation(); }, true);
           }
 
-          const circle = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='10' fill='rgba(0,0,0,0.25)' stroke='white' stroke-width='2'/></svg>";
+          const circle = "\#(touchCircle)";
           // An adopted sheet, so the page's DOM stays exactly as the site serves it.
           const cursor = new CSSStyleSheet();
           cursor.replaceSync('html, html * { cursor: url("data:image/svg+xml,' + encodeURIComponent(circle) + '") 12 12, default !important; }');

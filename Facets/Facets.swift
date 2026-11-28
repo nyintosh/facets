@@ -316,6 +316,10 @@ final class Facets {
     /// An inspector protocol event from a pane's page, in either engine.
     func inspectorEvent(_ method: String, _ params: [String: Any], from pane: Pane.ID) {
         if method.hasPrefix("Network.") {
+            // The touch layer's own cursor image isn't a request of the site's.
+            if method == "Network.requestWillBeSent", ((params["request"] as? [String: Any])?["url"] as? String)?.removingPercentEncoding == PaneScript.touchCursorAddress {
+                return
+            }
             networkLogs[pane, default: NetworkLog()].apply(method, params)
         } else if method == "Debugger.scriptParsed" {
             if let script = SourceScript(params) {
