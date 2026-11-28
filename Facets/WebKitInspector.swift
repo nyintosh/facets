@@ -30,7 +30,8 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     /// puts it in a queue the frontend works through from timers. The messages are read as they arrive, before that
     /// queue: WebKit slows a hidden page's timers, and a busy page's events would hold the app's replies up behind
     /// them. Events are copied to the app; replies to the app's own commands go to the app only, since the frontend
-    /// never sent them.
+    /// never sent them. The frontend brings its window forward when the page stops at a breakpoint; hidden, it
+    /// mustn't, or every stop would open Web Inspector over the app.
     private static let hook = """
     const post = message => webkit.messageHandlers.\(channel).postMessage(JSON.stringify(message));
     const isTheApps = message => {
@@ -47,6 +48,8 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
         const forward = InspectorFrontendAPI[arrival].bind(InspectorFrontendAPI);
         InspectorFrontendAPI[arrival] = message => { if (!isTheApps(message)) forward(message); };
     }
+    const bringToFront = InspectorFrontendHost.bringToFront.bind(InspectorFrontendHost);
+    InspectorFrontendHost.bringToFront = () => { if (!document.hidden) bringToFront(); };
     """
 
     private static let send = """
