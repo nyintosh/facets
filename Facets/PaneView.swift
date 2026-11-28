@@ -4,7 +4,7 @@ import SwiftUI
 /// browser menus at the left and its size, rotate, fold and remove at the right; the drag handle is a glass tab that
 /// melts into the top of it.
 /// On a narrow pane the size goes first, then the icon, then the device's buttons fold into a More menu, then Remove
-/// does too, and last the names shorten; both menus and the error count always stay.
+/// does too, then the browser, and last the device's name shortens; the device menu and the error count always stay.
 struct PaneView: View {
     @Environment(Facets.self) private var facets
     @Binding var pane: Pane
@@ -150,7 +150,8 @@ struct PaneView: View {
             VStack(spacing: -Self.tabOverlap) {
                 handle
                 // The first row that fits: the size loses its zoom, then goes, then the icon, then the device's buttons fold
-                // into More, then Remove does too, and last the names shorten. Both menus and the error count always stay.
+                // into More, then Remove does too, then the browser, and last the device's name shortens. The device menu
+                // and the error count always stay.
                 ViewThatFits(in: .horizontal) {
                     row(device, icon: true, size: sizeText(screen, withZoom: true), buttons: true)
                     row(device, icon: true, size: sizeText(screen, withZoom: false), buttons: true)
@@ -158,7 +159,8 @@ struct PaneView: View {
                     row(device, icon: false, size: nil, buttons: true)
                     row(device, icon: false, size: nil, buttons: false)
                     row(device, icon: false, size: nil, buttons: false, removeInMenu: true)
-                    row(device, icon: false, size: nil, buttons: false, removeInMenu: true, shortNames: true)
+                    row(device, icon: false, size: nil, buttons: false, removeInMenu: true, browserInMenu: true)
+                    row(device, icon: false, size: nil, buttons: false, removeInMenu: true, browserInMenu: true, shortName: true)
                 }
                 .padding(.horizontal, 8)
                 .frame(height: Self.barHeight)
@@ -173,7 +175,7 @@ struct PaneView: View {
         }
     }
 
-    private func row(_ device: Device?, icon: Bool, size: String?, buttons: Bool, removeInMenu: Bool = false, shortNames: Bool = false) -> some View {
+    private func row(_ device: Device?, icon: Bool, size: String?, buttons: Bool, removeInMenu: Bool = false, browserInMenu: Bool = false, shortName: Bool = false) -> some View {
         HStack(spacing: 6) {
             if icon {
                 Image(systemName: symbol(device))
@@ -181,12 +183,13 @@ struct PaneView: View {
                     .frame(width: 18)
                     .accessibilityHidden(true)
             }
-            // Shortened, both names give way together; the shorter keeps its full width first.
             HStack(spacing: 2) {
                 devicePicker
-                browserPicker
+                if !browserInMenu {
+                    browserPicker
+                }
             }
-            .fixedSize(horizontal: !shortNames, vertical: false)
+            .fixedSize(horizontal: !shortName, vertical: false)
             Spacer(minLength: 4)
             errorCount
             if let size {
@@ -200,7 +203,7 @@ struct PaneView: View {
             if buttons {
                 deviceButtons(device)
             } else {
-                moreMenu(device, withRemove: removeInMenu)
+                moreMenu(device, withRemove: removeInMenu, withBrowser: browserInMenu)
             }
             if !removeInMenu {
                 iconButton("Remove Device", symbol: "xmark", action: remove)
@@ -289,9 +292,15 @@ struct PaneView: View {
         }
     }
 
-    /// The device's buttons as one menu, for a bar too narrow for them.
-    private func moreMenu(_ device: Device?, withRemove: Bool) -> some View {
+    /// The device's buttons as one menu, for a bar too narrow for them; on the narrowest bars the browser too, first.
+    private func moreMenu(_ device: Device?, withRemove: Bool, withBrowser: Bool) -> some View {
         Menu {
+            if withBrowser {
+                Picker("Browser", selection: $pane.browser) {
+                    ForEach(Device.named(pane.device)?.platform.browsers ?? [], id: \.self) { Text($0).tag($0) }
+                }
+                Divider()
+            }
             Button("Inspect") {
                 withAnimation(Motion.layout) { facets.showTools(.elements, for: pane.id) }
             }
