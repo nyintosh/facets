@@ -195,6 +195,8 @@ final class Facets {
     }
 
     static func url(for value: String) -> URL? {
+        // Like Safari, a path opens the file there.
+        if value.hasPrefix("/") { return URL(fileURLWithPath: value) }
         if value.contains("://") || value.hasPrefix("about:") { return URL(string: value) }
         if value.range(of: #"^(localhost|127\.0\.0\.1|\[::1\])(:|/|$)"#, options: .regularExpression) != nil {
             return URL(string: "http://\(value)")
