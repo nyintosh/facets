@@ -45,8 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Chromium.closeAllBrowsers { sender.reply(toApplicationShouldTerminate: true) }
+        // A browser that never closes must not keep the app from quitting: it has been seen to happen, for a reason
+        // not yet found. Past this long the app leaves anyway, without Chromium's own shutdown.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.closeTimeout) { exit(0) }
         return .terminateLater
     }
+
+    /// How long quitting waits for the Chromium browsers to close.
+    private static let closeTimeout: TimeInterval = 4
 
     func applicationWillTerminate(_ notification: Notification) {
         Chromium.stop()
