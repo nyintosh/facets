@@ -649,11 +649,16 @@ final class Facets {
             self?.inspector(pane, send: "CSS.getMatchedStylesForNode", params: ["nodeId": node]) { matched in
                 self?.inspector(pane, send: "CSS.getComputedStyleForNode", params: ["nodeId": node]) { computed in
                     let sheets = self?.styleSheets[pane] ?? [:]
-                    let changed = Set(self?.styleChanges.map(\.selector) ?? [])
+                    let changes = self?.styleChanges ?? []
                     let rules = StyleRule.rules(inline: inline, matched: matched) { sheets[$0] }
                         // Not the site's: the touch layer's cursor, and the changes made here, which have their own list.
+                        // The changes' rule is known by what it holds, every change for its selector and each important,
+                        // since WebKit gives it the page's address like a rule of the site's.
                         .filter { $0.selector != PaneScript.touchCursorSelector || $0.properties.map(\.name) != ["cursor"] }
-                        .filter { !($0.source.isEmpty && $0.selector != StyleRule.elementSelector && changed.contains($0.selector)) }
+                        .filter { rule in
+                            let changed = Set(changes.filter { $0.selector == rule.selector }.map { $0.name.lowercased() })
+                            return changed.isEmpty || rule.selector == StyleRule.elementSelector || !rule.properties.allSatisfy(\.important) || Set(rule.properties.map(\.name)) != changed
+                        }
                     reply(rules, StyleRule.computed(computed))
                 }
             }
