@@ -62,6 +62,8 @@ final class Facets {
     /// The pane browsers, for the toolbar's back, forward and reload.
     @ObservationIgnored var webViews: [Pane.ID: WKWebView] = [:]
     @ObservationIgnored var chromiumViews: [Pane.ID: ChromiumView] = [:]
+    /// The delegate every pane's Web Inspector shares; WebKit holds it weakly.
+    @ObservationIgnored let webInspectorWindow = WebInspectorWindow()
 
     private struct Saved: Codable {
         var url: URL?
@@ -238,5 +240,13 @@ final class Facets {
         guard let url else { return nil }
         let host = url.host() ?? url.absoluteString
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+}
+
+/// WebKit docks Web Inspector inside a pane tall enough to hold it, such as an iPad's; this moves it to a window of its
+/// own as soon as it has loaded, as on an iPhone. Its own buttons can still dock it.
+final class WebInspectorWindow: NSObject {
+    @objc(inspectorFrontendLoaded:) func inspectorFrontendLoaded(_ inspector: NSObject) {
+        inspector.perform(Selector(("detach")))
     }
 }

@@ -125,6 +125,7 @@ struct WebPane: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.configuration.userContentController.add(context.coordinator, name: PaneScript.channel)
+        (webView.value(forKey: "_inspector") as? NSObject)?.perform(Selector(("setDelegate:")), with: facets.webInspectorWindow)
         facets.webViews[pane.id] = webView
         let report: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
             facets.loadingChanged(id, progress: webView.estimatedProgress, loading: webView.isLoading)
