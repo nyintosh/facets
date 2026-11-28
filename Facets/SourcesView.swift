@@ -65,7 +65,7 @@ struct SourcesView: View {
             .frame(width: listWidth)
             .overlay {
                 if scripts.isEmpty {
-                    Text(facets.url == nil ? "Open a page to see its scripts." : "No scripts yet. Reload if the page has some.")
+                    Text(facets.url == nil ? "Open a page to see its scripts." : filter.isEmpty ? "No scripts yet. Reload if the page has some." : "No scripts match “\(filter)”.")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -89,7 +89,6 @@ struct SourcesView: View {
             }
         }
         .animation(Motion.quick, value: pause == nil)
-        .onAppear { facets.debug(pane.id) }
         // The source is read when a script is chosen; a stop shows the script it stopped in.
         .task(id: scriptID) {
             source = nil

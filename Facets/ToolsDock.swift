@@ -8,7 +8,8 @@ struct ToolsDock: View {
     @AppStorage(heightKey) private var height = 240.0
     /// The height when the current resize began; the drag moves the edge from there.
     @State private var heightAtDragStart: Double?
-    @State private var filter = ""
+    /// What's typed in the filter, for each tab: text meant for one tab's list shouldn't thin out another's.
+    @State private var filters: [ToolTab: String] = [:]
     /// The kind of request the Network tab shows; every kind when nil.
     @State private var kind: NetworkRequest.Kind?
 
@@ -26,7 +27,7 @@ struct ToolsDock: View {
             HStack(spacing: 10) {
                 tabs
                 Spacer()
-                TextField("Filter", text: $filter)
+                TextField("Filter", text: Binding { filter } set: { filters[facets.toolsTab] = $0 })
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
                     .frame(width: Self.filterWidth)
@@ -142,6 +143,11 @@ struct ToolsDock: View {
     private func inspectorTitle(_ shown: Pane?) -> String {
         guard let shown, let device = Device.named(shown.device) else { return "Choose a device to open its browser’s own tools" }
         return Identity.of(device, shown.browser).engine == .chromium ? "Open Chrome DevTools" : "Open Web Inspector"
+    }
+
+    /// The open tab's filter.
+    private var filter: String {
+        filters[facets.toolsTab] ?? ""
     }
 
     private var clearTitle: String? {
