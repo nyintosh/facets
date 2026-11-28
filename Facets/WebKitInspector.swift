@@ -62,7 +62,7 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     init(webView: WKWebView) {
         self.webView = webView
         super.init()
-        inspector?.perform(Selector(("setDelegate:")), with: self)
+        inspector?.perform(NSSelectorFromString("setDelegate:"), with: self)
     }
 
     private var inspector: NSObject? {
@@ -77,7 +77,7 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     /// Loads the inspector's frontend without showing it; once loaded it stays connected.
     func connect() {
         guard frontend == nil, !isConnected else { return }
-        inspector?.perform(Selector(("connect")))
+        inspector?.perform(NSSelectorFromString("connect"))
     }
 
     /// Runs `action` once the frontend is connected and events flow, so a page loaded from it is recorded from its
@@ -100,9 +100,9 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     /// Shows Web Inspector in a window of its own. WebKit docks it inside a pane tall enough to hold it, such as an
     /// iPad's; its own buttons can still dock it.
     func show() {
-        inspector?.perform(Selector(("show")))
+        inspector?.perform(NSSelectorFromString("show"))
         if frontend != nil {
-            inspector?.perform(Selector(("detach")))
+            inspector?.perform(NSSelectorFromString("detach"))
         }
     }
 
@@ -130,7 +130,7 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     /// WebKit calls this on the inspector's delegate once the frontend page has loaded, shown or not.
     @objc(inspectorFrontendLoaded:) func inspectorFrontendLoaded(_ inspector: NSObject) {
         if inspector.value(forKey: "isVisible") as? Bool == true {
-            inspector.perform(Selector(("detach")))
+            inspector.perform(NSSelectorFromString("detach"))
         }
         guard frontend == nil, let page = inspector.value(forKey: "inspectorWebView") as? WKWebView else { return }
         page.configuration.userContentController.add(self, name: Self.channel)
@@ -167,6 +167,6 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     func close() {
         awake?.invalidate()
         frontend?.configuration.userContentController.removeScriptMessageHandler(forName: Self.channel)
-        inspector?.perform(Selector(("close")))
+        inspector?.perform(NSSelectorFromString("close"))
     }
 }

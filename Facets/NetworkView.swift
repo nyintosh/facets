@@ -216,7 +216,7 @@ private struct NetworkDetail: View {
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
                 ForEach(values, id: \.0) { name, value in
-                    (Text("\(name): ").foregroundStyle(.secondary) + Text(value))
+                    Text("\(Text("\(name): ").foregroundStyle(.secondary))\(value)")
                         .font(.system(size: 11, design: .monospaced))
                         .textSelection(.enabled)
                 }

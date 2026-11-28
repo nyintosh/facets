@@ -307,7 +307,7 @@ struct SourcesView: View {
                                     }
                                 }
                             } else {
-                                Self.pieces(line).reduce(Text("")) { $0 + Text($1.text).foregroundStyle(Self.color($1.kind)) }
+                                Self.pieces(line).reduce(Text("")) { Text("\($0)\(Text($1.text).foregroundStyle(Self.color($1.kind)))") }
                                     .textSelection(.enabled)
                             }
                         }
@@ -419,7 +419,7 @@ struct SourcesView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                     ForEach(variables) { variable in
-                        (Text(variable.name).foregroundStyle(Color(nsColor: .systemPurple)) + Text(": ").foregroundStyle(.secondary) + Text(variable.value))
+                        Text("\(Text(variable.name).foregroundStyle(Color(nsColor: .systemPurple)))\(Text(": ").foregroundStyle(.secondary))\(variable.value)")
                             .lineLimit(2)
                             .textSelection(.enabled)
                     }

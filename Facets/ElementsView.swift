@@ -168,17 +168,17 @@ struct ElementsView: View {
         }
         switch node.type {
         case DOMNode.element:
-            var text = part("<", .secondary) + part(node.name, Color(nsColor: .systemPurple))
+            var text = Text("\(part("<", .secondary))\(part(node.name, Color(nsColor: .systemPurple)))")
             for attribute in node.attributes {
-                text = text + part(" \(attribute.name)", Color(nsColor: .systemOrange))
+                text = Text("\(text)\(part(" \(attribute.name)", Color(nsColor: .systemOrange)))")
                 if !attribute.value.isEmpty {
-                    text = text + part("=\"", .secondary) + part(Self.cut(attribute.value), Color(nsColor: .systemBlue)) + part("\"", .secondary)
+                    text = Text("\(text)\(part("=\"", .secondary))\(part(Self.cut(attribute.value), Color(nsColor: .systemBlue)))\(part("\"", .secondary))")
                 }
             }
-            text = text + part(">", .secondary)
+            text = Text("\(text)\(part(">", .secondary))")
             // Closed, an element with children shows that it has them.
             if node.childCount > 0, !open {
-                text = text + part("…", .secondary) + part("</", .secondary) + part(node.name, Color(nsColor: .systemPurple)) + part(">", .secondary)
+                text = Text("\(text)\(part("…", .secondary))\(part("</", .secondary))\(part(node.name, Color(nsColor: .systemPurple)))\(part(">", .secondary))")
             }
             return text
         case DOMNode.text:
@@ -360,7 +360,7 @@ private struct StylesView: View {
         let shown = properties.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) || $0.value.localizedCaseInsensitiveContains(filter) }
         return VStack(alignment: .leading, spacing: 1) {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, property in
-                (Text(property.name).foregroundStyle(Color(nsColor: .systemOrange)) + Text(": ").foregroundStyle(.secondary) + Text(property.value + (property.important ? " !important" : "")) + Text(";").foregroundStyle(.secondary))
+                Text("\(Text(property.name).foregroundStyle(Color(nsColor: .systemOrange)))\(Text(": ").foregroundStyle(.secondary))\(property.value + (property.important ? " !important" : ""))\(Text(";").foregroundStyle(.secondary))")
                     .font(.system(size: 11, design: .monospaced))
                     .textSelection(.enabled)
             }

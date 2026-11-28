@@ -42,8 +42,10 @@ final class AddressSuggestions {
             animation.duration = Self.fade
             panel.animator().alphaValue = 0
         } completionHandler: {
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
+            MainActor.assumeIsolated {
+                panel.parent?.removeChildWindow(panel)
+                panel.orderOut(nil)
+            }
         }
     }
 
