@@ -151,6 +151,10 @@ struct SourceNode: Identifiable, Equatable {
             .map { node in
                 var node = node
                 node.children = sorted(node.children)
+                // A folder holding nothing but one folder shows with it as one row, "js/vendor".
+                if node.script == nil, node.children.count == 1, let only = node.children.first, only.script == nil, node.id.dropFirst().contains("/") {
+                    return SourceNode(id: only.id, name: "\(node.name)/\(only.name)", children: only.children)
+                }
                 return node
             }
             .sorted { ($0.script != nil ? 1 : 0, $0.name.lowercased()) < ($1.script != nil ? 1 : 0, $1.name.lowercased()) }

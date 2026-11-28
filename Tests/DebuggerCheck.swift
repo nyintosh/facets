@@ -46,6 +46,9 @@ struct DebuggerCheck {
         check(shop.children[0].children.map(\.name) == ["vendor", "app.js", "app.js"], "a folder holds its folders, then its files; a file loaded twice shows twice")
         check(shop.children[0].children[0].children.first?.script?.id == "1" && outline[0].children[0].children[0].name == "App.tsx", "files sit in their folders")
         check(Set(shop.children[0].children.map(\.id)).count == 3, "every row has its own id")
+        check(outline[0].children.map(\.name) == ["src"], "a site keeps its own row, whatever it holds")
+        let deep = SourceNode.outline([["scriptId": "7", "url": "https://cdn.test/a/b/c/x.js"], ["scriptId": "8", "url": "https://cdn.test/a/b/c/d/y.js"]].compactMap(SourceScript.init))
+        check(deep[0].children.map(\.name) == ["a/b/c"] && deep[0].children[0].children.map(\.name) == ["d", "x.js"], "folders that hold only one folder show as one row")
         print("Debugger checks passed.")
     }
 
