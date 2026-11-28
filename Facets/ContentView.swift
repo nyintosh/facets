@@ -5,6 +5,7 @@ struct ContentView: View {
     /// The space the panes have, for Arrange Panes.
     @State private var room = CGSize.zero
     @State private var windowWidth: CGFloat = 0
+    @AppStorage(ToolsDock.heightKey) private var toolsHeight = 240.0
     @State private var clearingHistory = false
     /// The pane being dragged by its handle, where the pointer is (its preview follows it), and where the pane goes
     /// if it's dropped there. Nothing else moves until the drop.
@@ -186,6 +187,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: facets.arrangeRequests) { arrange() }
+        // The tools grow or shrink to take the height under the panes, which keep the size they have.
+        .onChange(of: facets.fitToolsRequests) {
+            let unused = room.height - layout(in: room).size.height
+            withAnimation(Motion.layout) {
+                toolsHeight = max(toolsHeight + unused, ToolsDock.heights.lowerBound)
+            }
+        }
         .onChange(of: facets.clearHistoryRequests) { clearingHistory = true }
         .sheet(isPresented: $clearingHistory) { ClearHistorySheet() }
     }

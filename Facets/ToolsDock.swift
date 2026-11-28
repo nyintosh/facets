@@ -1,17 +1,19 @@
 import SwiftUI
 
 /// The developer tools docked under the panes: a row with the tabs at the left and, at the right, a filter, the
-/// device the tools show (every device, or one) and Clear; under it, the open tab. Its top edge drags to resize it.
+/// device the tools show (every device, or one) and Clear; under it, the open tab. Its top edge drags to resize it;
+/// a double-click there gives it all the height the panes aren't using.
 struct ToolsDock: View {
     @Environment(Facets.self) private var facets
-    @AppStorage("toolsHeight") private var height = 240.0
+    @AppStorage(heightKey) private var height = 240.0
     /// The height when the current resize began; the drag moves the edge from there.
     @State private var heightAtDragStart: Double?
     @State private var filter = ""
     /// The kind of request the Network tab shows; every kind when nil.
     @State private var kind: NetworkRequest.Kind?
 
-    private static let heights = 120.0...720.0
+    static let heightKey = "toolsHeight"
+    static let heights = 120.0...720.0
     private static let filterWidth: CGFloat = 180
     /// The left and right inset every row of the tools shares, so their icons and text line up.
     static let inset: CGFloat = 10
@@ -69,6 +71,12 @@ struct ToolsDock: View {
             }
             .padding(.horizontal, Self.inset)
             .padding(.vertical, 5)
+            // A double-click on the row's empty space, as on the edge above it, fits the tools to the room there is.
+            .background {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture(count: 2) { facets.fitToolsRequests += 1 }
+            }
             Divider()
             switch facets.toolsTab {
             case .elements:
@@ -117,6 +125,7 @@ struct ToolsDock: View {
                 .frame(height: 6)
                 .contentShape(.rect)
                 .pointerStyle(.rowResize)
+                .onTapGesture(count: 2) { facets.fitToolsRequests += 1 }
                 .gesture(
                     // Measured in the window: the edge moves with the drag, so its own coordinates would shift under it.
                     DragGesture(minimumDistance: 1, coordinateSpace: .global)

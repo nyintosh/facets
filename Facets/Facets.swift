@@ -94,6 +94,8 @@ final class Facets {
     var notice: String?
     /// Counts File › Open Location requests; the address field takes focus on each one.
     var addressRequests = 0
+    /// Counts requests for the developer tools to take all the height the panes aren't using.
+    var fitToolsRequests = 0
     /// Counts View › Arrange Panes requests; the window, which knows its size, arranges on each one.
     var arrangeRequests = 0
     /// Each loading pane's progress, from 0 to 1. The address field shows the slowest one.
