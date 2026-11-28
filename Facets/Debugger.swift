@@ -52,8 +52,26 @@ struct Pause: Equatable {
         var objectID: String
     }
 
+    /// Why a page stopped, as the Sources tab says it.
+    enum Cause {
+        case breakpoint, step, error, debuggerStatement, other
+    }
+
     /// Why it stopped, in the protocol's word, such as "breakpoint" or "exception".
     var reason: String
+
+    /// Why it stopped. The engines use one word, "other", for different stops: Chromium for a breakpoint (a step is
+    /// "step" there), WebKit for a step (a breakpoint is "Breakpoint" there).
+    func cause(chromium: Bool) -> Cause {
+        switch reason.lowercased() {
+        case "breakpoint", "ambiguous": .breakpoint
+        case "", "other": chromium ? .breakpoint : .step
+        case "step": .step
+        case "exception", "promiserejection": .error
+        case "debuggerstatement", "debugcommand": .debuggerStatement
+        default: .other
+        }
+    }
     /// The call stack, the innermost call first.
     var frames: [Frame]
 

@@ -379,17 +379,22 @@ struct SourcesView: View {
         }
     }
 
-    /// The protocols' word for why a page stopped, for the heading; Chromium says "other" for a breakpoint.
-    private static func reason(_ reason: String) -> String {
-        let word = reason.lowercased()
-        return word.isEmpty || word == "other" ? " at a breakpoint" : word == "breakpoint" ? " at a breakpoint" : ": \(word)"
+    /// Why a page stopped, as the heading ends; nothing for a stop it has no words for, such as one asked for.
+    private static func reason(_ cause: Pause.Cause) -> String {
+        switch cause {
+        case .breakpoint: " at a breakpoint"
+        case .step: " after a step"
+        case .error: " on an error"
+        case .debuggerStatement: " at a debugger statement"
+        case .other: ""
+        }
     }
 
     /// Why the page stopped, the calls that led there (choosing one shows its variables), and the variables.
     private func stopped(_ pause: Pause, frame: Pause.Frame?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(pane.device) stopped\(Self.reason(pause.reason))")
+                Text("\(pane.device) stopped\(Self.reason(pause.cause(chromium: facets.chromiumViews[pane.id] != nil)))")
                     .font(.system(size: 11, weight: .semibold))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Call Stack")

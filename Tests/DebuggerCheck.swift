@@ -20,6 +20,15 @@ struct DebuggerCheck {
         check(pause?.reason == "breakpoint" && pause?.frames.map(\.function) == ["addItem", "(anonymous)"], "the call stack, innermost first; a nameless function says so")
         check(pause?.frames[0].line == 41 && pause?.frames[0].column == 4 && pause?.frames[1].column == 0 && pause?.frames[0].scopes == [.init(kind: "local", objectID: "o1"), .init(kind: "global", objectID: "o2")], "a frame has its line and scopes")
         check(Pause(["reason": "other", "callFrames": []]) == nil, "a pause needs a call stack")
+        func cause(_ reason: String, chromium: Bool) -> Pause.Cause? {
+            var stop = pause
+            stop?.reason = reason
+            return stop?.cause(chromium: chromium)
+        }
+        check(cause("other", chromium: true) == .breakpoint && cause("step", chromium: true) == .step && cause("ambiguous", chromium: true) == .breakpoint, "Chromium says \"other\" for a breakpoint and \"step\" for a step")
+        check(cause("Breakpoint", chromium: false) == .breakpoint && cause("other", chromium: false) == .step, "WebKit says \"Breakpoint\" for a breakpoint and \"other\" for a step")
+        check(cause("exception", chromium: true) == .error && cause("exception", chromium: false) == .error && cause("promiseRejection", chromium: true) == .error, "an error stops both alike")
+        check(cause("debugCommand", chromium: true) == .debuggerStatement && cause("DebuggerStatement", chromium: false) == .debuggerStatement && cause("PauseOnNextStatement", chromium: false) == .other, "a debugger statement has its own words; other stops have none")
 
         // Chromium names the list `result`; WebKit names it `properties`.
         let chromium = ScopeVariable.variables(["result": [
