@@ -1,7 +1,7 @@
 import Foundation
 
 /// One request a page made, as its engine's inspector reported it.
-struct NetworkRequest: Identifiable, Equatable {
+nonisolated struct NetworkRequest: Identifiable, Equatable, Sendable {
     /// What was asked for, the groups the Network tab filters by.
     enum Kind: String, CaseIterable, Identifiable {
         case document = "Document"

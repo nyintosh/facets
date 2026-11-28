@@ -116,6 +116,14 @@ final class Facets {
     var networkLogs: [Pane.ID: NetworkLog] = [:]
     /// Keep the console and the requests when a new page opens, as Chrome DevTools' Preserve Log does.
     var preservesLog = false
+    /// Every pane loads everything from the network, as Chrome DevTools' Disable Cache does while the tools show.
+    var disablesCache = false {
+        didSet {
+            for pane in panes {
+                applyCacheSetting(to: pane.id)
+            }
+        }
+    }
     /// A script and line to show in the Sources tab, asked for from a console line; the tab shows it and clears this.
     var revealedSource: (pane: Pane.ID, url: String, line: Int)?
     /// What was run from the console's prompt, oldest first, for the arrow keys to bring back.
@@ -473,6 +481,16 @@ final class Facets {
         timelines[pane] = nil
         metricsAtStart[pane] = nil
         pageCounts[pane] = nil
+    }
+
+    /// Turns a pane's cache off or back on, in its engine's way.
+    func applyCacheSetting(to pane: Pane.ID) {
+        if chromiumViews[pane] != nil {
+            inspector(pane, send: "Network.setCacheDisabled", params: ["cacheDisabled": disablesCache]) { _ in }
+        } else {
+            webKitInspectors[pane]?.connect()
+            inspector(pane, send: "Network.setResourceCachingDisabled", params: ["disabled": disablesCache]) { _ in }
+        }
     }
 
     private func clearNetworkLogs() {

@@ -43,6 +43,10 @@ struct ToolsDock: View {
                         .help("Keep the log when a new page opens")
                 }
                 if facets.toolsTab == .network {
+                    Toggle("Disable Cache", isOn: $facets.disablesCache)
+                        .toggleStyle(.checkbox)
+                        .controlSize(.small)
+                        .help("Load everything from the network, on every device")
                     Picker("Type", selection: $kind) {
                         Text("All Types").tag(NetworkRequest.Kind?.none)
                         Divider()

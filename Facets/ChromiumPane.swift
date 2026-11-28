@@ -100,6 +100,9 @@ struct ChromiumPane: NSViewRepresentable {
         if !facets.conditions.isDefault {
             facets.applyConditions(to: pane.id)
         }
+        if facets.disablesCache {
+            facets.applyCacheSetting(to: pane.id)
+        }
         update(view, context: context)
         return view
     }

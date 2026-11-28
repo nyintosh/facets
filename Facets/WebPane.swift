@@ -140,6 +140,9 @@ struct WebPane: NSViewRepresentable {
         if !facets.conditions.isDefault {
             facets.applyConditions(to: pane.id)
         }
+        if facets.disablesCache {
+            facets.applyCacheSetting(to: pane.id)
+        }
         let report: @MainActor @Sendable (WKWebView) -> Void = { [facets, id = pane.id] webView in
             facets.loadingChanged(id, progress: webView.estimatedProgress, loading: webView.isLoading)
         }

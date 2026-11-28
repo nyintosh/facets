@@ -11,14 +11,23 @@ struct NetworkView: View {
     let kind: NetworkRequest.Kind?
 
     @State private var selection: Row.ID?
+    /// The column the list is sorted by: when each request started, at first, as Chrome DevTools has it.
+    @State private var sortOrder = [KeyPathComparator(\Row.request.start)]
 
-    struct Row: Identifiable {
+    nonisolated struct Row: Identifiable, Sendable {
         let request: NetworkRequest
         let pane: Pane
         /// How many of the devices asked for this address, when not all of them did.
         let askedBy: Int?
 
         var id: String { "\(pane.id) \(request.id)" }
+
+        // What the columns sort by; a request still waiting sorts first.
+        var status: Int { request.status ?? -1 }
+        var kind: String { request.kind.rawValue }
+        var size: Int { request.size ?? -1 }
+        var duration: Double { request.end.map { $0 - request.start } ?? -1 }
+        var device: String { pane.device }
     }
 
     @AppStorage("networkDetailWidth") private var detailWidth = Self.usualDetailWidth
@@ -30,99 +39,96 @@ struct NetworkView: View {
         // The waterfall runs from the first request's start to the last one's end.
         let span = max(rows.map { $0.request.end ?? $0.request.start }.max() ?? 0, 0.001)
         HStack(spacing: 0) {
-            Table(rows, selection: $selection) {
-                TableColumn("Name") { row in
-                    HStack(spacing: 6) {
-                        Text(row.request.name)
-                            .foregroundStyle(row.request.failure == nil && (row.request.status ?? 0) < 400 ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
-                        Text(row.request.host)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(row.request.url)
-                }
-                .width(min: 160, ideal: 320)
-                TableColumn("Status") { row in
-                    Text(Self.status(row.request))
-                        .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                Table(rows, selection: $selection, sortOrder: $sortOrder) {
+                    TableColumn("Name", value: \.request.name) { row in
+                        HStack(spacing: 6) {
+                            Text(row.request.name)
+                                .foregroundStyle(row.request.failure == nil && (row.request.status ?? 0) < 400 ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
+                            Text(row.request.host)
+                                .foregroundStyle(.tertiary)
+                        }
                         .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(row.request.url)
+                    }
+                    .width(min: 160, ideal: 320)
+                    TableColumn("Status", value: \.status) { row in
+                        Text(Self.status(row.request))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .width(72)
+                    TableColumn("Type", value: \.kind) { row in
+                        Text(row.request.kind.rawValue)
+                            .foregroundStyle(.secondary)
+                    }
+                    .width(72)
+                    TableColumn("Size", value: \.size) { row in
+                        Text(Self.size(row.request))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .width(72)
+                    TableColumn("Time", value: \.duration) { row in
+                        Text(Self.time(row.request))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .width(64)
+                    if shown == nil {
+                        TableColumn("Device", value: \.device) { row in
+                            HStack(spacing: 4) {
+                                Text(row.pane.device)
+                                if let askedBy = row.askedBy {
+                                    Text("\(askedBy) of \(facets.panes.count)")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(.orange.opacity(0.2)))
+                                        .help("Only \(askedBy) of \(facets.panes.count) devices asked for this.")
+                                }
+                            }
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        }
+                        .width(min: 120, ideal: 170)
+                    }
+                    TableColumn("Waterfall", value: \.request.start) { row in
+                        WaterfallBar(start: row.request.start, end: row.request.end, span: span, failed: row.request.failure != nil)
+                    }
+                    .width(min: 100, ideal: 220)
                 }
-                .width(72)
-                TableColumn("Type") { row in
-                    Text(row.request.kind.rawValue)
-                        .foregroundStyle(.secondary)
-                }
-                .width(72)
-                TableColumn("Size") { row in
-                    Text(Self.size(row.request))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                .width(72)
-                TableColumn("Time") { row in
-                    Text(Self.time(row.request))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                .width(64)
-                if shown == nil {
-                    TableColumn("Device") { row in
-                        HStack(spacing: 4) {
-                            Text(row.pane.device)
-                            if let askedBy = row.askedBy {
-                                Text("\(askedBy) of \(facets.panes.count)")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(.orange.opacity(0.2)))
-                                    .help("Only \(askedBy) of \(facets.panes.count) devices asked for this.")
+                .controlSize(.small)
+                // A request's own actions, as Chrome DevTools has them on a right-click.
+                .contextMenu(forSelectionType: Row.ID.self) { ids in
+                    if let row = rows.first(where: { ids.contains($0.id) }), ids.count == 1 {
+                        Button("Copy URL") { Self.copy(row.request.url) }
+                        Button("Copy as cURL") { Self.copy(row.request.curl) }
+                        Button("Copy Response") {
+                            facets.inspector(row.pane.id, send: "Network.getResponseBody", params: ["requestId": row.request.id]) { result in
+                                if let body = result?["body"] as? String, result?["base64Encoded"] as? Bool != true {
+                                    Self.copy(body)
+                                } else {
+                                    facets.notice = "The response isn’t available to copy."
+                                }
                             }
                         }
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    }
-                    .width(min: 120, ideal: 170)
-                }
-                TableColumn("Waterfall") { row in
-                    GeometryReader { geometry in
-                        let start = row.request.start / span
-                        let length = ((row.request.end ?? span) - row.request.start) / span
-                        Capsule()
-                            .fill(row.request.failure == nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.red))
-                            .frame(width: max(geometry.size.width * length, 3), height: 6)
-                            .offset(x: geometry.size.width * start, y: (geometry.size.height - 6) / 2)
-                    }
-                }
-                .width(min: 100, ideal: 220)
-            }
-            .controlSize(.small)
-            // A request's own actions, as Chrome DevTools has them on a right-click.
-            .contextMenu(forSelectionType: Row.ID.self) { ids in
-                if let row = rows.first(where: { ids.contains($0.id) }), ids.count == 1 {
-                    Button("Copy URL") { Self.copy(row.request.url) }
-                    Button("Copy as cURL") { Self.copy(row.request.curl) }
-                    Button("Copy Response") {
-                        facets.inspector(row.pane.id, send: "Network.getResponseBody", params: ["requestId": row.request.id]) { result in
-                            if let body = result?["body"] as? String, result?["base64Encoded"] as? Bool != true {
-                                Self.copy(body)
-                            } else {
-                                facets.notice = "The response isn’t available to copy."
+                        Divider()
+                        Button("Open in Default Browser") {
+                            if let url = URL(string: row.request.url) {
+                                NSWorkspace.shared.open(url)
                             }
                         }
                     }
-                    Divider()
-                    Button("Open in Default Browser") {
-                        if let url = URL(string: row.request.url) {
-                            NSWorkspace.shared.open(url)
-                        }
+                }
+                .overlay {
+                    if rows.isEmpty {
+                        ContentUnavailableView("No Requests", systemImage: "arrow.up.arrow.down", description: Text(facets.url == nil ? "Open a page to see what it loads." : "Reload to see what the page loads."))
                     }
                 }
-            }
-            .overlay {
-                if rows.isEmpty {
-                    ContentUnavailableView("No Requests", systemImage: "arrow.up.arrow.down", description: Text(facets.url == nil ? "Open a page to see what it loads." : "Reload to see what the page loads."))
-                }
+                Divider()
+                summary(rows)
             }
             if let row = rows.first(where: { $0.id == selection }) {
                 SideDivider(width: $detailWidth, range: Self.detailWidths, sideLeads: false) { Self.usualDetailWidth }
@@ -134,6 +140,27 @@ struct NetworkView: View {
         .animation(Motion.quick, value: selection == nil)
     }
 
+    /// The line under the list, as Chrome DevTools has it: how many requests show of how many, what they
+    /// transferred, and when the last one finished.
+    private func summary(_ rows: [Row]) -> some View {
+        let all = facets.panes.filter { shown == nil || $0.id == shown?.id }.reduce(0) { $0 + (facets.networkLogs[$1.id]?.requests.count ?? 0) }
+        let transferred = rows.reduce(0) { $0 + ($1.request.fromCache ? 0 : $1.request.size ?? 0) }
+        let finish = rows.compactMap(\.request.end).max()
+        return HStack(spacing: 14) {
+            Text(rows.count == all ? "\(all) \(all == 1 ? "request" : "requests")" : "\(rows.count) / \(all) requests")
+            Text("\(Int64(transferred).formatted(.byteCount(style: .file))) transferred")
+            if let finish {
+                Text("Finish: \(PageTimings.text(finish * 1000, .milliseconds))")
+            }
+            Spacer()
+        }
+        .font(.system(size: 11))
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, ToolsDock.inset)
+        .frame(height: 22)
+    }
+
     private var rows: [Row] {
         let panes = facets.panes.filter { shown == nil || $0.id == shown?.id }
         let logs = Dictionary(uniqueKeysWithValues: panes.map { ($0.id, facets.networkLogs[$0.id] ?? NetworkLog()) })
@@ -142,7 +169,7 @@ struct NetworkView: View {
             .flatMap { pane in (logs[pane.id]?.requests ?? []).map { Row(request: $0, pane: pane, askedBy: uneven[$0.url]?.count) } }
             .filter { kind == nil || $0.request.kind == kind }
             .filter { filter.isEmpty || $0.request.url.localizedCaseInsensitiveContains(filter) }
-            .sorted { $0.request.start < $1.request.start }
+            .sorted(using: sortOrder)
     }
 
     static func copy(_ text: String) {
@@ -700,5 +727,25 @@ private struct CodeLines: View {
             shown = Text("\(shown)\(Text(part).foregroundStyle(piece.kind.color))")
         }
         return shown
+    }
+}
+
+/// A request's bar in the waterfall: where it started and how long it ran, on the list's shared scale. A view of its
+/// own, so it redraws when the scale changes even though the row it's in doesn't.
+private struct WaterfallBar: View {
+    let start: Double
+    let end: Double?
+    let span: Double
+    let failed: Bool
+
+    private static let height: CGFloat = 6
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule()
+                .fill(failed ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+                .frame(width: max(geometry.size.width * ((end ?? span) - start) / span, 3), height: Self.height)
+                .offset(x: geometry.size.width * start / span, y: (geometry.size.height - Self.height) / 2)
+        }
     }
 }
