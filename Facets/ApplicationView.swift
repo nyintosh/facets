@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Application tab: what one device's page keeps in the browser. Local and session storage can be changed, and
-/// anything removed.
+/// The Application tab: what one device's page keeps in the browser, kept current while it shows. Storage and
+/// IndexedDB entries can be added, changed and removed; cookies added and removed.
 struct ApplicationView: View {
     @Environment(Facets.self) private var facets
     let pane: Pane
@@ -14,6 +14,14 @@ struct ApplicationView: View {
     @State private var selection: Set<String> = []
     /// Counts reloads of what's shown, after a change or Refresh.
     @State private var refreshes = 0
+    /// The new entry being typed, while its popover shows.
+    @State private var adding = false
+    @State private var newKey = ""
+    @State private var newValue = ""
+
+    /// How often what's shown is read again while the tab shows; a page can change it at any time, and only local and
+    /// session storage would say so.
+    private static let readInterval: Duration = .seconds(2)
 
     enum Section: Hashable {
         case localStorage, sessionStorage, cookies
@@ -55,15 +63,18 @@ struct ApplicationView: View {
                 .scrollContentBackground(.hidden)
                 Divider()
                 HStack {
-                    Button("Refresh", systemImage: "arrow.clockwise") { refreshes += 1 }
-                        .help("Refresh")
-                    Spacer()
-                    // IndexedDB is read here, not changed.
-                    if !isStore {
-                        Button("Remove All", systemImage: "trash", action: removeAll)
-                            .help("Remove All \(title)")
-                            .disabled(section == .cookies ? cookies.isEmpty : items.isEmpty)
+                    Button("Add", systemImage: "plus") {
+                        newKey = ""
+                        newValue = ""
+                        adding = true
                     }
+                    .help("Add to \(title)")
+                    .disabled(facets.url == nil)
+                    .popover(isPresented: $adding, arrowEdge: .top) { addition }
+                    Spacer()
+                    Button("Remove All", systemImage: "trash", action: removeAll)
+                        .help("Remove All \(title)")
+                        .disabled(section == .cookies ? cookies.isEmpty : items.isEmpty)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -84,8 +95,59 @@ struct ApplicationView: View {
             .controlSize(.small)
             .onDeleteCommand(perform: removeSelected)
         }
-        // Read when the tab or the section shows, when the page changes, and after each change here.
-        .task(id: "\(pane.id) \(section) \(refreshes) \(facets.url?.absoluteString ?? "") \(facets.loadProgress[pane.id] == nil)") { load() }
+        // Read when the tab or the section shows, when the page changes, after each change here, and then at a
+        // steady pace, since the page can change any of it.
+        .task(id: "\(pane.id) \(section) \(refreshes) \(facets.url?.absoluteString ?? "") \(facets.loadProgress[pane.id] == nil)") {
+            // The stores are listed once; after that they're read again only while one of them is what's shown, since
+            // reading them means opening every database.
+            load(stores: true)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.readInterval)
+                if !Task.isCancelled {
+                    load(stores: isStore)
+                }
+            }
+        }
+        .onChange(of: section) { selection = [] }
+    }
+
+    /// The fields for a new entry: a key and a value; for a cookie, its name and value; for IndexedDB, both as JSON.
+    private var addition: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            TextField(section == .cookies ? "Name" : isStore ? "Key, as JSON" : "Key", text: $newKey)
+            TextField(isStore ? "Value, as JSON" : "Value", text: $newValue)
+                .onSubmit(add)
+            Button("Add", action: add)
+                .disabled(newKey.isEmpty)
+        }
+        .textFieldStyle(.roundedBorder)
+        .font(.system(size: 12, design: .monospaced))
+        .frame(width: 300)
+        .padding(12)
+    }
+
+    private func add() {
+        guard !newKey.isEmpty else { return }
+        if section.area != nil {
+            write(key: newKey, value: newValue)
+        } else if let store = shownStore {
+            change(store, .put(key: newKey, value: newValue))
+        } else {
+            // A cookie for the page's own site, as the page itself would set one.
+            let cookie = "\(newKey)=\(newValue); path=/"
+            facets.evaluate("document.cookie = \(StorageItem.quoted(cookie)); 1", in: pane.id) { _ in refreshes += 1 }
+        }
+        adding = false
+    }
+
+    /// Changes an IndexedDB store, and says why if the page wouldn't take the change.
+    private func change(_ store: IndexedStore, _ change: IndexedStore.Change) {
+        facets.evaluateAsync(store.script(change), in: pane.id) { result in
+            if let problem = result as? String, !problem.isEmpty {
+                facets.notice = "Couldn’t change \(store.name): \(problem)"
+            }
+            refreshes += 1
+        }
     }
 
     private var storageTable: some View {
@@ -99,7 +161,11 @@ struct ApplicationView: View {
             }
             .width(min: 120, ideal: 240)
             TableColumn("Value") { item in
-                if store == nil {
+                if let store, !item.cut {
+                    StorageValue(value: item.value) { value in
+                        change(store, .put(key: item.key, value: value))
+                    }
+                } else if store == nil {
                     StorageValue(value: item.value) { value in
                         write(key: item.key, value: value)
                     }
@@ -112,7 +178,7 @@ struct ApplicationView: View {
             }
         }
         .contextMenu(forSelectionType: String.self) { ids in
-            if !ids.isEmpty, store == nil {
+            if !ids.isEmpty {
                 Button("Remove", role: .destructive) { remove(ids) }
             }
         }
@@ -177,25 +243,38 @@ struct ApplicationView: View {
         Self.fixed.first { $0.0 == section }?.1 ?? shownStore.map { "Entries in \($0.name)" } ?? "Entries"
     }
 
-    private func load() {
-        selection = []
-        // The stores are read each time, for the list at the side.
-        facets.evaluateAsync(IndexedStore.script, in: pane.id) { result in
-            stores = IndexedStore.stores(json: result)
-            if case .store(let id) = section {
-                if let store = stores.first(where: { $0.id == id }) {
-                    items = store.items
-                } else {
-                    section = .localStorage
+    /// Reads what's shown, and the stores for the list at the side. A reading that changes nothing is left alone, so
+    /// the table isn't redrawn for it.
+    private func load(stores listed: Bool) {
+        if listed {
+            facets.evaluateAsync(IndexedStore.script, in: pane.id) { result in
+                let read = IndexedStore.stores(json: result)
+                if stores != read {
+                    stores = read
+                }
+                if case .store(let id) = section {
+                    if let store = read.first(where: { $0.id == id }) {
+                        show(store.items)
+                    } else {
+                        section = .localStorage
+                    }
                 }
             }
         }
         if let area = section.area {
-            facets.evaluate(StorageItem.script(reading: area), in: pane.id) { items = StorageItem.items($0) }
+            facets.evaluate(StorageItem.script(reading: area), in: pane.id) { show(StorageItem.items($0)) }
         } else if section == .cookies {
-            facets.cookies(in: pane.id) { cookies = $0 }
-        } else {
-            items = shownStore?.items ?? []
+            facets.cookies(in: pane.id) { read in
+                if cookies != read {
+                    cookies = read
+                }
+            }
+        }
+    }
+
+    private func show(_ read: [StorageItem]) {
+        if items != read {
+            items = read
         }
     }
 
@@ -209,8 +288,9 @@ struct ApplicationView: View {
     }
 
     private func remove(_ ids: Set<String>) {
-        guard !isStore else { return }
-        if section.area != nil {
+        if let store = shownStore {
+            ids.forEach { change(store, .remove(key: $0)) }
+        } else if section.area != nil {
             ids.forEach { write(key: $0, value: nil) }
         } else {
             for cookie in cookies where ids.contains(cookie.id) {
@@ -220,7 +300,9 @@ struct ApplicationView: View {
     }
 
     private func removeAll() {
-        if section.area != nil {
+        if let store = shownStore {
+            change(store, .clear)
+        } else if section.area != nil {
             write(key: nil, value: nil)
         } else {
             remove(Set(cookies.map(\.id)))

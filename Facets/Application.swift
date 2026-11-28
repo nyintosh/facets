@@ -40,6 +40,8 @@ struct SiteCookie: Identifiable, Equatable {
 struct StorageItem: Identifiable, Equatable {
     var key: String
     var value: String
+    /// The value was too long to read whole, so what's here can't be saved back over it.
+    var cut = false
 
     var id: String { key }
 
@@ -62,12 +64,14 @@ struct StorageItem: Identifiable, Equatable {
 
     /// JavaScript that sets an entry, removes one (a nil value), or empties the area (a nil key).
     static func script(writing area: Area, key: String?, value: String?) -> String {
-        func quoted(_ text: String) -> String {
-            (try? JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
-        }
         guard let key else { return "\(area.rawValue).clear()" }
         guard let value else { return "\(area.rawValue).removeItem(\(quoted(key)))" }
         return "\(area.rawValue).setItem(\(quoted(key)), \(quoted(value)))"
+    }
+
+    /// Text as a JavaScript string, safe to put in a script.
+    static func quoted(_ text: String) -> String {
+        (try? JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
     }
 }
 
@@ -82,8 +86,9 @@ struct IndexedStore: Identifiable, Equatable {
 
     var id: String { "\(database) \(name)" }
 
-    /// How many entries of a store are read.
+    /// How many entries of a store are read, and how much of each value.
     static let limit = 200
+    static let valueLimit = 2_000
 
     /// JavaScript, an expression for a promise of JSON text: every store of every database, read without changing any.
     static let script = """
@@ -104,7 +109,8 @@ struct IndexedStore: Identifiable, Equatable {
               if (!at || rows.length >= \(limit)) return done(rows);
               let value;
               try { value = JSON.stringify(at.value); } catch (error) { value = String(at.value); }
-              rows.push([JSON.stringify(at.key), (value || String(at.value)).slice(0, 500)]);
+              value = value || String(at.value);
+              rows.push([JSON.stringify(at.key), value.slice(0, \(valueLimit)), value.length > \(valueLimit)]);
               at.continue();
             };
           });
@@ -116,12 +122,49 @@ struct IndexedStore: Identifiable, Equatable {
     })()
     """
 
+    /// What a change to this store does: sets an entry, removes one, or empties the store.
+    enum Change {
+        /// The key and the value as JSON text, as the entries are read. A store that takes its keys from its values
+        /// ignores the key.
+        case put(key: String, value: String)
+        case remove(key: String)
+        case clear
+    }
+
+    /// JavaScript, an expression for a promise of "" when the change was made, or of why it wasn't.
+    func script(_ change: Change) -> String {
+        let request: String
+        switch change {
+        case .put(let key, let value):
+            request = "store.keyPath === null && !store.autoIncrement ? store.put(JSON.parse(\(StorageItem.quoted(value))), JSON.parse(\(StorageItem.quoted(key)))) : store.put(JSON.parse(\(StorageItem.quoted(value))))"
+        case .remove(let key):
+            request = "store.delete(JSON.parse(\(StorageItem.quoted(key))))"
+        case .clear:
+            request = "store.clear()"
+        }
+        return """
+        (async () => {
+          try {
+            const wait = request => new Promise((done, fail) => { request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
+            const database = await wait(indexedDB.open(\(StorageItem.quoted(database))));
+            const store = database.transaction(\(StorageItem.quoted(name)), 'readwrite').objectStore(\(StorageItem.quoted(name)));
+            await wait(\(request));
+            database.close();
+            return '';
+          } catch (error) { return String(error && error.message || error); }
+        })()
+        """
+    }
+
     /// From that JSON text.
     static func stores(json: Any?) -> [IndexedStore] {
         guard let text = json as? String, let stores = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] else { return [] }
         return stores.compactMap { store in
             guard let database = store["database"] as? String, let name = store["name"] as? String else { return nil }
-            let rows = (store["rows"] as? [[String]] ?? []).filter { $0.count == 2 }.map { StorageItem(key: $0[0], value: $0[1]) }
+            let rows = (store["rows"] as? [[Any]] ?? []).compactMap { row -> StorageItem? in
+                guard row.count == 3, let key = row[0] as? String, let value = row[1] as? String else { return nil }
+                return StorageItem(key: key, value: value, cut: row[2] as? Bool ?? false)
+            }
             return IndexedStore(database: database, name: name, count: (store["count"] as? NSNumber)?.intValue ?? rows.count, items: rows)
         }
     }
