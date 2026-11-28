@@ -88,6 +88,14 @@ final class Facets {
     var networkLogs: [Pane.ID: NetworkLog] = [:]
     /// Each pane's document, once the Elements tab has asked for it; gone when the page loads another.
     var domTrees: [Pane.ID: DOMTree] = [:]
+    /// Styles changed in the Elements tab, applied on every device until removed.
+    var styleChanges: [StyleChange] = [] {
+        didSet {
+            for pane in panes {
+                applyStyleChanges(to: pane.id)
+            }
+        }
+    }
     /// Chromium panes whose DOM, CSS and Overlay domains are on, and each pane's style sheets by id, for naming where
     /// a rule is written.
     @ObservationIgnored var inspectedDocuments: Set<Pane.ID> = []
@@ -293,15 +301,32 @@ final class Facets {
         "marginColor": ["r": 246, "g": 178, "b": 107, "a": 0.66],
     ]
 
+    /// Changes a property for a selector on every device; the same property changed again takes the new value.
+    func changeStyle(_ change: StyleChange) {
+        var changes = styleChanges
+        changes.removeAll { $0.selector == change.selector && $0.name == change.name }
+        changes.append(change)
+        styleChanges = changes
+    }
+
+    /// Puts the changed styles over a pane's page; each new page a pane opens gets them again.
+    func applyStyleChanges(to pane: Pane.ID) {
+        let script = StyleChange.script(applying: StyleChange.css(styleChanges, important: true))
+        webViews[pane]?.evaluateJavaScript(script)
+        chromiumViews[pane]?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script])
+    }
+
     /// An element's rules and computed properties.
     func styles(of node: Int, in pane: Pane.ID, reply: @escaping ([StyleRule], [StyleRule.Property]) -> Void) {
         inspector(pane, send: "CSS.getInlineStylesForNode", params: ["nodeId": node]) { [weak self] inline in
             self?.inspector(pane, send: "CSS.getMatchedStylesForNode", params: ["nodeId": node]) { matched in
                 self?.inspector(pane, send: "CSS.getComputedStyleForNode", params: ["nodeId": node]) { computed in
                     let sheets = self?.styleSheets[pane] ?? [:]
+                    let changed = Set(self?.styleChanges.map(\.selector) ?? [])
                     let rules = StyleRule.rules(inline: inline, matched: matched) { sheets[$0] }
-                        // Not the site's: the touch layer's cursor.
+                        // Not the site's: the touch layer's cursor, and the changes made here, which have their own list.
                         .filter { $0.selector != PaneScript.touchCursorSelector || $0.properties.map(\.name) != ["cursor"] }
+                        .filter { !($0.source.isEmpty && $0.selector != StyleRule.elementSelector && changed.contains($0.selector)) }
                     reply(rules, StyleRule.computed(computed))
                 }
             }

@@ -39,7 +39,7 @@ struct ElementsView: View {
                 }
             }
             Divider()
-            StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, filter: filter)
+            StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, filter: filter)
                 .frame(width: Self.stylesWidth)
         }
         // The document is asked for when the tab shows it, and again after the page loads another.
@@ -152,11 +152,14 @@ struct ElementsView: View {
     }
 }
 
-/// The selected element's styles: the rules that apply to it, or every property as the engine computed it.
+/// The selected element's styles: the rules that apply to it, or every property as the engine computed it. A value
+/// can be changed, and a property added to a rule; each change applies on every device at once.
 private struct StylesView: View {
     @Environment(Facets.self) private var facets
     let pane: Pane
     let node: DOMNode?
+    /// A selector for the element itself, for changes to its own style.
+    let path: String?
     let filter: String
 
     @State private var showsComputed = false
@@ -184,6 +187,9 @@ private struct StylesView: View {
                     if showsComputed {
                         properties(computed)
                     } else {
+                        if !facets.styleChanges.isEmpty {
+                            changes
+                        }
                         ForEach(rules) { rule in
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(alignment: .firstTextBaseline) {
@@ -196,7 +202,7 @@ private struct StylesView: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
-                                properties(rule.properties)
+                                editable(rule)
                                     .padding(.leading, 12)
                             }
                         }
@@ -214,15 +220,76 @@ private struct StylesView: View {
             }
         }
         .background(.background)
-        .task(id: node?.id) {
-            rules = []
-            computed = []
-            guard let node, node.type == DOMNode.element else { return }
+        .task(id: "\(node?.id ?? 0) \(facets.styleChanges.map(\.id))") {
+            guard let node, node.type == DOMNode.element else {
+                rules = []
+                computed = []
+                return
+            }
+            // A change reaches the page a moment after it's made; the computed values are read after that.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
             facets.styles(of: node.id, in: pane.id) { rules, computed in
                 guard self.node?.id == node.id else { return }
                 self.rules = rules
                 self.computed = computed
             }
+        }
+    }
+
+    /// The changes made here, with a way to take them along and to undo them all.
+    private var changes: some View {
+        HStack(spacing: 8) {
+            Text(facets.styleChanges.count == 1 ? "1 change, on every device" : "\(facets.styleChanges.count) changes, on every device")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Copy CSS") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(StyleChange.css(facets.styleChanges, important: false), forType: .string)
+            }
+            Button("Reset") { facets.styleChanges = [] }
+        }
+        .controlSize(.small)
+    }
+
+    /// The selector a change to this rule is made for: the rule's own, or the element's path for its style attribute.
+    private func selector(of rule: StyleRule) -> String? {
+        rule.selector == StyleRule.elementSelector ? path : rule.selector
+    }
+
+    /// A rule's properties with values that can be changed, the changed ones in the accent colour, then the
+    /// properties added here and a field to add another.
+    private func editable(_ rule: StyleRule) -> some View {
+        let selector = selector(of: rule)
+        let changed = facets.styleChanges.filter { $0.selector == selector }
+        let added = changed.filter { change in !rule.properties.contains { $0.name == change.name } }
+        let shown = rule.properties.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) || $0.value.localizedCaseInsensitiveContains(filter) }
+        return VStack(alignment: .leading, spacing: 1) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, property in
+                let change = changed.first { $0.name == property.name }
+                StyleValue(name: property.name, value: change?.value ?? property.value + (property.important ? " !important" : ""), changed: change != nil) { value in
+                    commit(selector, property.name, value)
+                } reset: {
+                    facets.styleChanges.removeAll { $0.id == change?.id }
+                }
+            }
+            ForEach(added) { change in
+                StyleValue(name: change.name, value: change.value, changed: true) { value in
+                    commit(selector, change.name, value)
+                } reset: {
+                    facets.styleChanges.removeAll { $0.id == change.id }
+                }
+            }
+            if selector != nil {
+                StyleAddition { name, value in commit(selector, name, value) }
+            }
+        }
+    }
+
+    private func commit(_ selector: String?, _ name: String, _ value: String) {
+        if let selector, let change = StyleChange(selector: selector, name: name, value: value) {
+            facets.changeStyle(change)
         }
     }
 
@@ -235,5 +302,80 @@ private struct StylesView: View {
                     .textSelection(.enabled)
             }
         }
+    }
+}
+
+/// One property of a rule. Clicking the value edits it; Return applies it, Esc leaves it.
+private struct StyleValue: View {
+    let name: String
+    let value: String
+    /// Changed here: shown in the accent colour, with a way back.
+    let changed: Bool
+    let commit: (String) -> Void
+    let reset: () -> Void
+
+    @State private var draft: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(name).foregroundStyle(Color(nsColor: .systemOrange))
+            Text(": ").foregroundStyle(.secondary)
+            if let draft {
+                TextField("value", text: Binding { draft } set: { self.draft = $0 })
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit {
+                        commit(draft)
+                        self.draft = nil
+                    }
+                    .onExitCommand { self.draft = nil }
+                    .onChange(of: focused) {
+                        if !focused {
+                            self.draft = nil
+                        }
+                    }
+            } else {
+                Button {
+                    draft = value
+                    focused = true
+                } label: {
+                    Text(value).foregroundStyle(changed ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.horizontalText)
+                .help("Click to change")
+                Text(";").foregroundStyle(.secondary)
+                if changed {
+                    Button("Undo Change", systemImage: "arrow.uturn.backward", action: reset)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .imageScale(.small)
+                        .padding(.leading, 6)
+                        .help("Undo Change")
+                }
+            }
+        }
+        .font(.system(size: 11, design: .monospaced))
+    }
+}
+
+/// A field at the end of a rule for a new property, typed as "name: value".
+private struct StyleAddition: View {
+    let add: (String, String) -> Void
+
+    @State private var text = ""
+
+    var body: some View {
+        TextField("property: value", text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 11, design: .monospaced))
+            .onSubmit {
+                let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    add(parts[0], parts[1])
+                    text = ""
+                }
+            }
     }
 }

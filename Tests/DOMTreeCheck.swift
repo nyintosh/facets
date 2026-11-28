@@ -55,6 +55,18 @@ struct DOMTreeCheck {
         check(rules[1].properties.map(\.name) == ["padding"] && rules[2].properties.map(\.name) == ["margin", "color"], "a shorthand's parts are left out")
         check(rules[2].properties[1].important && rules[3].properties.map(\.name) == ["display"], "important is kept; the browser's own rules show all they have")
         check(StyleRule.computed(["computedStyle": [["name": "width", "value": "10px"], ["name": "color", "value": "red"]]]).map(\.name) == ["color", "width"], "computed styles are listed by name")
+        // Changes made in the Elements tab.
+        let changes = [
+            StyleChange(selector: ".lead", name: " Color ", value: "blue !important;"),
+            StyleChange(selector: "#intro", name: "padding", value: "8px"),
+            StyleChange(selector: ".lead", name: "margin-top", value: "2px"),
+        ].compactMap { $0 }
+        check(changes.count == 3 && changes[0].name == "color" && changes[0].value == "blue", "what's typed is tidied")
+        check(StyleChange(selector: "p", name: "color", value: "red } body { display: none") == nil, "a value can't close its rule")
+        check(StyleChange(selector: "p", name: "co lor", value: "red") == nil && StyleChange(selector: "p", name: "color", value: " ") == nil, "a change needs a property and a value")
+        check(StyleChange.css(changes, important: false) == ".lead {\n  color: blue;\n  margin-top: 2px;\n}\n\n#intro {\n  padding: 8px;\n}", "changes group by selector, as written")
+        check(StyleChange.css(changes, important: true).contains("color: blue !important;"), "applied, they win over the site's rules")
+        check(StyleChange.script(applying: "p { content: \"x\"; }").contains(#"("p { content: \"x\"; }")"#), "the sheet's text is quoted for the script")
         print("DOM tree checks passed.")
     }
 

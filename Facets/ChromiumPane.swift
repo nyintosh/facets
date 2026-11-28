@@ -54,6 +54,9 @@ struct ChromiumPane: NSViewRepresentable {
         view.loadStarted = { [facets, id = pane.id] in
             facets.loadErrors[id] = nil
             facets.consoles[id] = nil
+            if !facets.styleChanges.isEmpty {
+                facets.applyStyleChanges(to: id)
+            }
         }
         view.loadFailed = { [facets, id = pane.id] code, text, address in
             if let url = URL(string: address), let loadError = LoadError.chromium(code: code, text: text, url: url) {

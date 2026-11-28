@@ -1,5 +1,56 @@
 import Foundation
 
+/// A style changed in the Elements tab: one property for one selector, applied over the site's own on every device.
+struct StyleChange: Identifiable, Equatable {
+    let id = UUID()
+    var selector: String
+    var name: String
+    var value: String
+
+    /// A change from what was typed, or nil when it isn't a property and a value: the name is a CSS property's, and
+    /// the value can't close the rule it goes in.
+    init?(selector: String, name: String, value: String) {
+        let name = name.trimmingCharacters(in: .whitespaces).lowercased()
+        var value = value.trimmingCharacters(in: .whitespaces)
+        if value.hasSuffix(";") {
+            value = String(value.dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+        if value.lowercased().hasSuffix("!important") {
+            value = String(value.dropLast("!important".count)).trimmingCharacters(in: .whitespaces)
+        }
+        guard !selector.isEmpty, !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }), !value.isEmpty, !value.contains(where: { "{};".contains($0) }) else { return nil }
+        self.selector = selector
+        self.name = name
+        self.value = value
+    }
+
+    /// The changes as a style sheet, one rule for each selector in the order first changed. Applied to a page they
+    /// are marked important, so they win over the site's rules; copied out, they read as written.
+    static func css(_ changes: [StyleChange], important: Bool) -> String {
+        var selectors: [String] = []
+        for change in changes where !selectors.contains(change.selector) {
+            selectors.append(change.selector)
+        }
+        return selectors.map { selector in
+            let lines = changes.filter { $0.selector == selector }.map { "  \($0.name): \($0.value)\(important ? " !important" : "");" }
+            return "\(selector) {\n\(lines.joined(separator: "\n"))\n}"
+        }.joined(separator: "\n\n")
+    }
+
+    /// JavaScript that puts a style sheet's text over a page's own, in a sheet the page adopts, so the page's
+    /// document stays as the site serves it.
+    static func script(applying css: String) -> String {
+        let text = (try? JSONSerialization.data(withJSONObject: css, options: .fragmentsAllowed)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
+        return """
+        (css => {
+          const sheet = window.__facetsStyles || (window.__facetsStyles = new CSSStyleSheet());
+          sheet.replaceSync(css);
+          if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        })(\(text))
+        """
+    }
+}
+
 /// One CSS rule that applies to an element, as the Elements tab lists it.
 struct StyleRule: Identifiable, Equatable {
     struct Property: Equatable {
@@ -8,8 +59,11 @@ struct StyleRule: Identifiable, Equatable {
         var important = false
     }
 
+    /// What the element's own style attribute is listed as.
+    static let elementSelector = "element.style"
+
     let id: Int
-    /// The rule's selector; "element.style" for the element's own style attribute.
+    /// The rule's selector; `elementSelector` for the element's own style attribute.
     var selector: String
     /// Where the rule is written: a style sheet's file name, or "user agent" for the browser's own.
     var source: String
@@ -24,7 +78,7 @@ struct StyleRule: Identifiable, Equatable {
         if let style = inline?["inlineStyle"] as? [String: Any] {
             let properties = properties(of: style)
             if !properties.isEmpty {
-                rules.append(StyleRule(id: 0, selector: "element.style", source: "", properties: properties))
+                rules.append(StyleRule(id: 0, selector: elementSelector, source: "", properties: properties))
             }
         }
         // The protocol lists matches from the least specific to the most.

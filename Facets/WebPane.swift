@@ -82,6 +82,9 @@ struct WebPane: NSViewRepresentable {
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             followingClick = false
             facets.consoles[paneID] = nil
+            if !facets.styleChanges.isEmpty {
+                facets.applyStyleChanges(to: paneID)
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
