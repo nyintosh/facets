@@ -11,6 +11,12 @@ struct ElementsView: View {
     @State private var selection: Int?
     /// The row to scroll to: an element just picked on the page.
     @State private var revealed: Int?
+    /// The states forced on each element, such as `hover`, as Chrome DevTools' :hov does.
+    @State private var forced: [Int: Set<String>] = [:]
+    @FocusState private var outlineFocused: Bool
+
+    /// The states an element can be forced into, in Chrome DevTools' order.
+    private static let states = ["active", "hover", "focus", "focus-visible", "focus-within", "visited"]
 
     private static let indent: CGFloat = 14
     private static let rowHeight: CGFloat = 18
@@ -23,6 +29,7 @@ struct ElementsView: View {
     var body: some View {
         let tree = facets.domTrees[pane.id]
         HStack(spacing: 0) {
+          VStack(spacing: 0) {
             ScrollViewReader { scroller in
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -40,6 +47,16 @@ struct ElementsView: View {
                         self.revealed = nil
                     }
                 }
+            }
+            // The arrow keys move through the outline as in Chrome DevTools: up and down between rows, right to open
+            // and then into an element, left to close and then out to its parent.
+            .focusable()
+            .focusEffectDisabled()
+            .focused($outlineFocused)
+            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+                guard let tree else { return .ignored }
+                move(press.key, in: tree)
+                return .handled
             }
             .onHover { inside in
                 if !inside {
@@ -66,6 +83,11 @@ struct ElementsView: View {
                     ContentUnavailableView("No Document", systemImage: "chevron.left.forwardslash.chevron.right", description: Text(facets.url == nil ? "Open a page to see its elements." : "Waiting for \(pane.device)’s page."))
                 }
             }
+            if let tree, let selection {
+                Divider()
+                breadcrumbs(to: selection, in: tree)
+            }
+          }
             SideDivider(width: $stylesWidth, range: Self.stylesWidths, sideLeads: false) { Self.usualStylesWidth }
             StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, filter: filter)
                 .frame(width: stylesWidth)
@@ -79,7 +101,10 @@ struct ElementsView: View {
                 facets.loadDocument(pane.id)
             }
         }
-        .onChange(of: tree?.root) { openBody() }
+        .onChange(of: tree?.root) {
+            forced = [:]
+            openBody()
+        }
         // An element picked on the page is selected, with the elements above it opened to show it.
         .onChange(of: facets.picked[pane.id]) {
             guard let node = facets.picked[pane.id], let tree = facets.domTrees[pane.id] else { return }
@@ -152,13 +177,148 @@ struct ElementsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
         .contentShape(.rect)
-        .onTapGesture { selection = node.id }
+        .onTapGesture {
+            selection = node.id
+            outlineFocused = true
+        }
+        .contextMenu {
+            if node.type == DOMNode.element {
+                menu(for: node)
+            }
+        }
         .onHover { inside in
             if inside, node.type == DOMNode.element {
                 facets.highlight(node.id, in: pane.id)
             }
         }
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// What Chrome DevTools offers on an element's right-click that suits every device's engine.
+    @ViewBuilder private func menu(for node: DOMNode) -> some View {
+        Button("Copy Element") {
+            facets.inspector(pane.id, send: "DOM.getOuterHTML", params: ["nodeId": node.id]) { result in
+                if let html = result?["outerHTML"] as? String {
+                    NetworkView.copy(html)
+                }
+            }
+        }
+        Button("Copy Selector") {
+            if let selector = facets.domTrees[pane.id]?.selector(for: node.id) {
+                NetworkView.copy(selector)
+            }
+        }
+        Divider()
+        Menu("Force State") {
+            ForEach(Self.states, id: \.self) { state in
+                Toggle(":\(state)", isOn: Binding { forced[node.id]?.contains(state) == true } set: { on in
+                    if on {
+                        forced[node.id, default: []].insert(state)
+                    } else {
+                        forced[node.id]?.remove(state)
+                    }
+                    facets.inspector(pane.id, send: "CSS.forcePseudoState", params: ["nodeId": node.id, "forcedPseudoClasses": Array(forced[node.id] ?? [])]) { _ in }
+                })
+            }
+        }
+        Button("Scroll into View") {
+            call("function() { this.scrollIntoView({ block: 'center', behavior: 'instant' }); }", on: node.id)
+        }
+        Button("Hide Element") {
+            call("function() { this.style.visibility = this.style.visibility === 'hidden' ? '' : 'hidden'; }", on: node.id)
+        }
+        Divider()
+        Button("Delete Element") {
+            facets.highlight(nil, in: pane.id)
+            if selection == node.id {
+                selection = node.parent
+            }
+            facets.inspector(pane.id, send: "DOM.removeNode", params: ["nodeId": node.id]) { _ in }
+        }
+    }
+
+    /// Runs a function with the element as `this`, in its page: the protocols' way to reach a node from script.
+    private func call(_ function: String, on node: Int) {
+        facets.inspector(pane.id, send: "DOM.resolveNode", params: ["nodeId": node]) { result in
+            guard let object = (result?["object"] as? [String: Any])?["objectId"] as? String else { return }
+            facets.inspector(pane.id, send: "Runtime.callFunctionOn", params: ["objectId": object, "functionDeclaration": function]) { _ in }
+        }
+    }
+
+    private func move(_ key: KeyEquivalent, in tree: DOMTree) {
+        let rows = tree.rows(expanded: expanded).map(\.node)
+        guard let current = rows.firstIndex(where: { $0.id == selection }) else {
+            selection = rows.first?.id
+            return
+        }
+        let node = rows[current]
+        var next: Int?
+        switch key {
+        case .upArrow: next = current > 0 ? rows[current - 1].id : nil
+        case .downArrow: next = current + 1 < rows.count ? rows[current + 1].id : nil
+        case .rightArrow:
+            if node.childCount > 0, !expanded.contains(node.id) {
+                expand(node)
+            } else {
+                next = node.children?.first
+            }
+        default:
+            if expanded.contains(node.id) {
+                expanded.remove(node.id)
+            } else if let parent = node.parent, tree.nodes[parent]?.type == DOMNode.element {
+                next = parent
+            }
+        }
+        if let next {
+            selection = next
+            revealed = next
+            facets.highlight(tree.nodes[next]?.type == DOMNode.element ? next : nil, in: pane.id)
+        }
+    }
+
+    /// The selected element's ancestors as a path under the outline, as Chrome DevTools shows it; each selects its
+    /// element.
+    private func breadcrumbs(to node: Int, in tree: DOMTree) -> some View {
+        var path: [DOMNode] = []
+        var current: Int? = node
+        while let id = current, let found = tree.nodes[id], found.type == DOMNode.element {
+            path.insert(found, at: 0)
+            current = found.parent
+        }
+        return ScrollView(.horizontal) {
+            HStack(spacing: 2) {
+                ForEach(path) { element in
+                    Button {
+                        selection = element.id
+                        revealed = element.id
+                    } label: {
+                        Text(Self.crumb(element))
+                            .foregroundStyle(element.id == node ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        facets.highlight(inside ? element.id : nil, in: pane.id)
+                    }
+                    if element.id != node {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 7, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .font(.system(size: 11, design: .monospaced))
+            .lineLimit(1)
+            .padding(.horizontal, ToolsDock.inset)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: 22)
+    }
+
+    /// An element as a breadcrumb names it: its tag, then its id, then its first class.
+    private static func crumb(_ element: DOMNode) -> String {
+        let id = element.attributes.first { $0.name == "id" }?.value ?? ""
+        let firstClass = element.attributes.first { $0.name == "class" }?.value.split(separator: " ").first.map(String.init) ?? ""
+        return element.name + (id.isEmpty ? "" : "#\(id)") + (firstClass.isEmpty ? "" : ".\(firstClass)")
     }
 
     /// A node as its source reads: an element's tag with its attributes, text in quotes, a comment between its marks.
