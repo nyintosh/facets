@@ -59,6 +59,14 @@ nonisolated struct SourceText: Equatable, Sendable {
         "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "let", "new", "null", "of", "return",
         "static", "super", "switch", "this", "throw", "true", "try", "typeof", "undefined", "var", "void", "while", "with", "yield",
     ]
+    /// The operators written with more than one character, the longest first, so each is read whole.
+    private static let longOperators = [">>>=", "===", "!==", "**=", "<<=", ">>=", ">>>", "...", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**", "<<", ">>"]
+        .map { Array($0.utf16) }
+    /// The operators that stand between two values, which tidying sets off with spaces.
+    private static let betweenValues: Set<String> = [
+        "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=", "||=", "??=", "=>",
+        "==", "!=", "===", "!==", "<", ">", "<=", ">=", "&&", "||", "??", "+", "-", "*", "/", "%", "**", "<<", ">>", ">>>", "&", "|", "^", "?",
+    ]
     /// Words after which a slash starts a pattern, not a division.
     private static let beforePattern: Set<String> = ["return", "typeof", "case", "do", "else", "in", "of", "void", "delete", "throw", "new", "yield", "await", "instanceof"]
 
@@ -171,7 +179,8 @@ nonisolated struct SourceText: Equatable, Sendable {
                 let word = String(utf16CodeUnits: Array(code[index..<end]), count: end - index)
                 add(end, keywords.contains(word) ? .keyword : .plain, .word)
             } else {
-                add(index + 1, .plain, .punctuation)
+                let long = longOperators.first { index + $0.count <= code.count && Array(code[index..<index + $0.count]) == $0 }
+                add(index + (long?.count ?? 1), .plain, .punctuation)
             }
         }
         return tokens
@@ -204,14 +213,18 @@ nonisolated struct SourceText: Equatable, Sendable {
     private static let afterBlock: Set<String> = ["else", "catch", "finally", "while"]
 
     /// One statement to a line: a line ends after `{`, after `;` and after a block's `}`, and inside braces after
-    /// each `,`; each block is one step in.
+    /// each `,`; each block is one step in. Operators between two values get a space on each side.
     private static func tidy(_ tokens: [Token]) -> [Line] {
         let code = tokens.filter { $0.shape != .newline }
         var lines: [Line] = []
         var current: Line?
         /// The brackets open around the piece being placed, innermost last.
         var open: [String] = []
+        /// For each bracket in `open`, and for the code outside them all, the `?` of a choice still waiting for its `:`.
+        var choices = [0]
         var depth = 0
+        /// Whether the piece before is a value, which makes a `+` or `-` after it one between two values, not a sign.
+        var afterValue = false
         func end() {
             if let line = current {
                 lines.append(line)
@@ -226,6 +239,12 @@ nonisolated struct SourceText: Equatable, Sendable {
         }
         for (index, token) in code.enumerated() {
             let next = code[(index + 1)...].first { $0.shape != .space }
+            let wasAfterValue = afterValue
+            if token.shape == .word, token.kind != .comment {
+                afterValue = !beforePattern.contains(token.text)
+            } else if token.shape == .punctuation {
+                afterValue = [")", "]", "}", "++", "--"].contains(token.text)
+            }
             switch token.shape {
             case .space:
                 // Space between two pieces on one line stays, as one space; at a line's start the indent stands for it.
@@ -255,6 +274,7 @@ nonisolated struct SourceText: Equatable, Sendable {
                         place(token)
                     }
                     open.append("{")
+                    choices.append(0)
                     // An empty pair stays together.
                     if next?.text != "}" {
                         depth += 1
@@ -264,6 +284,7 @@ nonisolated struct SourceText: Equatable, Sendable {
                     let empty = current?.pieces.last?.text.hasSuffix("{") == true
                     if open.last == "{" {
                         open.removeLast()
+                        choices.removeLast()
                     }
                     if !empty {
                         depth = max(depth - 1, 0)
@@ -277,18 +298,36 @@ nonisolated struct SourceText: Equatable, Sendable {
                     }
                 case "(", "[":
                     open.append(token.text)
+                    choices.append(0)
                     place(token)
                 case ")", "]":
                     if open.last == (token.text == ")" ? "(" : "[") {
                         open.removeLast()
+                        choices.removeLast()
                     }
                     place(token)
                 case ";":
-                    place(token)
-                    // Not between the parts of a `for (;;)`.
-                    if open.last != "(" {
+                    // Between the parts of a `for (;;)` the line goes on.
+                    if open.last == "(" {
+                        place(token, "; ")
+                    } else {
+                        place(token)
                         end()
                     }
+                case ":":
+                    // The second half of a choice stands between two values; after a name or a `case`, it only ends it.
+                    if choices[choices.count - 1] > 0 {
+                        choices[choices.count - 1] -= 1
+                        place(token, " : ")
+                    } else {
+                        place(token, next == nil ? ":" : ": ")
+                    }
+                case _ where betweenValues.contains(token.text) && (wasAfterValue || !["+", "-"].contains(token.text)):
+                    if token.text == "?" {
+                        choices[choices.count - 1] += 1
+                    }
+                    let spaced = current?.pieces.last?.text.hasSuffix(" ") == false
+                    place(token, "\(spaced ? " " : "")\(token.text) ")
                 case ",":
                     place(token)
                     if open.last == "{" {

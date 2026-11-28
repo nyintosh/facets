@@ -22,19 +22,19 @@ struct SourceFormatCheck {
         check(text(tidy) == [
             "function add(a, b) {",
             "  if(a) {",
-            "    return a+b",
+            "    return a + b",
             "  } else {",
             "    return b",
             "  }",
             "}",
-            "for(let i=0;i<3;i++) {",
+            "for(let i = 0; i < 3; i++) {",
             "  add(i, '}{;')",
             "}",
-            "var o={",
-            "  x:1,",
-            "  y:[1, 2]",
+            "var o = {",
+            "  x: 1,",
+            "  y: [1, 2]",
             "};",
-            "var e={};",
+            "var e = {};",
         ], "minified code becomes one statement to a line")
         check(text(tidy).joined().filter { !$0.isWhitespace } == minified.filter { !$0.isWhitespace }, "tidying changes nothing but spaces and line breaks")
 
@@ -44,7 +44,9 @@ struct SourceFormatCheck {
         check(tidy.shownLine(forLine: 0, column: returnA.column + 3) == 2 && tidy.shownLine(forLine: 0, column: 0) == 0, "a place in the file finds the line that holds it")
 
         let template = SourceText("let t=`a${b?`x${c}`:'}'}z`;let u=1;", tidied: true)
-        check(text(template) == ["let t=`a${b?`x${c}`:'}'}z`;", "let u=1;"], "a template is one piece, whatever it holds")
+        check(text(template) == ["let t = `a${b?`x${c}`:'}'}z`;", "let u = 1;"], "a template is one piece, whatever it holds")
+        let operators = SourceText("x=-1;y=a?b:c;z=a===b&&!c||d>>>2;k=i++ +-j;f=(a,b)=>a**b;o={n:a?1:2};", tidied: true)
+        check(text(operators) == ["x = -1;", "y = a ? b : c;", "z = a === b && !c || d >>> 2;", "k = i++ + -j;", "f = (a, b) => a ** b;", "o = {", "  n: a ? 1 : 2", "};"], "operators between two values are set off; a sign and a choice are told from them")
         let commented = SourceText("a();// why\nb();", tidied: true)
         check(text(commented) == ["a();", "// why", "b();"], "a line comment ends its line")
 
