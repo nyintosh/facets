@@ -118,7 +118,7 @@ struct ApplicationView: View {
             TextField(isStore ? "Value, as JSON" : "Value", text: $newValue)
                 .onSubmit(add)
             Button("Add", action: add)
-                .disabled(newKey.isEmpty)
+                .disabled(!canAdd)
         }
         .textFieldStyle(.roundedBorder)
         .font(.system(size: 12, design: .monospaced))
@@ -126,8 +126,13 @@ struct ApplicationView: View {
         .padding(12)
     }
 
+    /// An entry needs its key; in an IndexedDB store it needs its value, since a store may take the key from that.
+    private var canAdd: Bool {
+        isStore ? !newValue.isEmpty : !newKey.isEmpty
+    }
+
     private func add() {
-        guard !newKey.isEmpty else { return }
+        guard canAdd else { return }
         if section.area != nil {
             write(key: newKey, value: newValue)
         } else if let store = shownStore {
