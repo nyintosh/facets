@@ -30,6 +30,7 @@ enum ToolTab: String, CaseIterable, Identifiable {
     case network = "Network"
     case application = "Application"
     case sources = "Sources"
+    case performance = "Performance"
 
     var id: Self { self }
 }
@@ -353,6 +354,19 @@ final class Facets {
             }
         } else {
             inspector(pane, send: "Runtime.evaluate", params: ["expression": script, "returnByValue": true]) { result in
+                reply((result?["result"] as? [String: Any])?["value"])
+            }
+        }
+    }
+
+    /// Runs JavaScript that gives a promise in a pane's page, in either engine, and gives what the promise came to.
+    func evaluateAsync(_ expression: String, in pane: Pane.ID, reply: @escaping (Any?) -> Void) {
+        if let webView = webViews[pane] {
+            webView.callAsyncJavaScript("return await \(expression)", arguments: [:], in: nil, in: .page) { result in
+                MainActor.assumeIsolated { reply(try? result.get()) }
+            }
+        } else {
+            inspector(pane, send: "Runtime.evaluate", params: ["expression": expression, "awaitPromise": true, "returnByValue": true]) { result in
                 reply((result?["result"] as? [String: Any])?["value"])
             }
         }
