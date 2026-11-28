@@ -213,13 +213,15 @@ enum PaneScript {
             for (const [method, level] of Object.entries(levels)) {
               const original = console[method];
               console[method] = (...values) => {
-                post({ kind: 'console', level, text: values.map(format).join(' ') });
+                // The caller is the stack's second frame, "name@url:line:column", the first being this function.
+                const caller = (new Error().stack || '').split('\\n')[1] || '';
+                const at = caller.match(/(https?:[^\\s]*?|file:[^\\s]*?):(\\d+):\\d+$/);
+                post({ kind: 'console', level, text: values.map(format).join(' '), url: at?.[1], line: at ? Number(at[2]) : undefined });
                 original.apply(console, values);
               };
             }
             window.addEventListener('error', event => {
-              const file = event.filename ? event.filename.split('/').pop() + ':' + event.lineno : undefined;
-              post({ kind: 'console', level: 'error', text: event.message, source: file });
+              post({ kind: 'console', level: 'error', text: event.message, url: event.filename || undefined, line: event.lineno || undefined });
             });
             window.addEventListener('unhandledrejection', event => {
               post({ kind: 'console', level: 'error', text: 'Unhandled promise rejection: ' + format(event.reason) });
@@ -257,7 +259,8 @@ enum PaneMessage {
         case "console":
             guard let text = message["text"] as? String else { return nil }
             let level = (message["level"] as? String).flatMap(ConsoleEntry.Level.init) ?? .log
-            self = .logged(ConsoleEntry(level: level, text: text, source: message["source"] as? String))
+            // The page counts lines from 1; the protocols, and these entries, from 0.
+            self = .logged(ConsoleEntry(level: level, text: text, url: message["url"] as? String, line: (message["line"] as? Int).map { $0 - 1 }))
         default:
             return nil
         }

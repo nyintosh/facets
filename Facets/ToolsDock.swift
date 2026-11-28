@@ -12,6 +12,8 @@ struct ToolsDock: View {
     @State private var filters: [ToolTab: String] = [:]
     /// The kind of request the Network tab shows; every kind when nil.
     @State private var kind: NetworkRequest.Kind?
+    /// The console levels shown: Chrome DevTools' default levels at first.
+    @State private var levels = Set(ConsoleEntry.Level.filters.filter(\.shownAtFirst).flatMap(\.levels))
 
     static let heightKey = "toolsHeight"
     static let heights = 120.0...720.0
@@ -31,6 +33,15 @@ struct ToolsDock: View {
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
                     .frame(width: Self.filterWidth)
+                if facets.toolsTab == .console {
+                    levelMenu
+                }
+                if facets.toolsTab == .console || facets.toolsTab == .network {
+                    Toggle("Preserve Log", isOn: $facets.preservesLog)
+                        .toggleStyle(.checkbox)
+                        .controlSize(.small)
+                        .help("Keep the log when a new page opens")
+                }
                 if facets.toolsTab == .network {
                     Picker("Type", selection: $kind) {
                         Text("All Types").tag(NetworkRequest.Kind?.none)
@@ -107,7 +118,9 @@ struct ToolsDock: View {
             case .audits:
                 AuditView(shown: shown, filter: filter)
             case .console:
-                ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device))
+                ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device)) { url, line, pane in
+                    facets.revealSource(url, line: line, in: pane)
+                }
                 Divider()
                 ConsolePrompt(placeholder: shown.map { "Run JavaScript in \($0.device)" } ?? "Run JavaScript in every device") { code in
                     for pane in facets.panes where shown == nil || pane.id == shown?.id {
@@ -200,16 +213,40 @@ struct ToolsDock: View {
         }
     }
 
-    private func rows(for shown: Pane?) -> [(entry: ConsoleEntry, device: String?)] {
-        let rows: [(entry: ConsoleEntry, device: String?)]
+    private func rows(for shown: Pane?) -> [ConsoleList.Row] {
+        let rows: [ConsoleList.Row]
         if let shown {
-            rows = (facets.consoles[shown.id] ?? []).map { ($0, nil) }
+            rows = (facets.consoles[shown.id] ?? []).map { ($0, nil, shown.id) }
         } else {
             rows = facets.panes
-                .flatMap { pane in (facets.consoles[pane.id] ?? []).map { ($0, Optional(pane.device)) } }
+                .flatMap { pane in (facets.consoles[pane.id] ?? []).map { ($0, Optional(pane.device), pane.id) } }
                 .sorted { $0.entry.time < $1.entry.time }
         }
-        return filter.isEmpty ? rows : rows.filter { $0.entry.text.localizedCaseInsensitiveContains(filter) }
+        // What the person ran, and what it returned, show whatever the levels.
+        return rows.filter { row in
+            (levels.contains(row.entry.level) || row.entry.level == .input || row.entry.level == .result)
+                && (filter.isEmpty || row.entry.text.localizedCaseInsensitiveContains(filter))
+        }
+    }
+
+    /// Chrome DevTools' level menu: each level shown or hidden, named for what's chosen.
+    private var levelMenu: some View {
+        let defaults = Set(ConsoleEntry.Level.filters.filter(\.shownAtFirst).flatMap(\.levels))
+        let all = Set(ConsoleEntry.Level.filters.flatMap(\.levels))
+        return Menu(levels == defaults ? "Default Levels" : levels == all ? "All Levels" : levels.isEmpty ? "No Levels" : "Custom Levels") {
+            ForEach(ConsoleEntry.Level.filters, id: \.name) { filter in
+                Toggle(filter.name, isOn: Binding { filter.levels.isSubset(of: levels) } set: { on in
+                    if on {
+                        levels.formUnion(filter.levels)
+                    } else {
+                        levels.subtract(filter.levels)
+                    }
+                })
+            }
+        }
+        .menuStyle(.button)
+        .controlSize(.small)
+        .fixedSize()
     }
 }
 

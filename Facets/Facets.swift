@@ -44,7 +44,7 @@ final class Facets {
         didSet {
             save()
             if url != oldValue {
-                networkLogs = [:]
+                clearNetworkLogs()
             }
             if let url, url != oldValue {
                 history.visited(url)
@@ -114,6 +114,12 @@ final class Facets {
     var consoles: [Pane.ID: [ConsoleEntry]] = [:]
     /// Each pane's requests since the site was opened or reloaded.
     var networkLogs: [Pane.ID: NetworkLog] = [:]
+    /// Keep the console and the requests when a new page opens, as Chrome DevTools' Preserve Log does.
+    var preservesLog = false
+    /// A script and line to show in the Sources tab, asked for from a console line; the tab shows it and clears this.
+    var revealedSource: (pane: Pane.ID, url: String, line: Int)?
+    /// What was run from the console's prompt, oldest first, for the arrow keys to bring back.
+    @ObservationIgnored var consoleHistory: [String] = []
     /// Each pane's document, once the Elements tab has asked for it; gone when the page loads another.
     var domTrees: [Pane.ID: DOMTree] = [:]
     /// Each pane's scripts and, while its page is stopped in the debugger, where it stopped.
@@ -232,25 +238,25 @@ final class Facets {
     }
 
     func goBack() {
-        networkLogs = [:]
+        clearNetworkLogs()
         webViews.values.forEach { $0.goBack() }
         chromiumViews.values.forEach { $0.goBack() }
     }
 
     func goForward() {
-        networkLogs = [:]
+        clearNetworkLogs()
         webViews.values.forEach { $0.goForward() }
         chromiumViews.values.forEach { $0.goForward() }
     }
 
     func reload() {
-        networkLogs = [:]
+        clearNetworkLogs()
         webViews.values.forEach { $0.reload() }
         chromiumViews.values.forEach { $0.reload() }
     }
 
     func reloadFromOrigin() {
-        networkLogs = [:]
+        clearNetworkLogs()
         webViews.values.forEach { $0.reloadFromOrigin() }
         chromiumViews.values.forEach { $0.reloadFromOrigin() }
     }
@@ -435,6 +441,11 @@ final class Facets {
     /// A pane's page gave way to a new one: its scripts and any stop belong to the old page; the styles changed in
     /// the Elements tab go onto the new one.
     func pageCommitted(_ pane: Pane.ID) {
+        if preservesLog {
+            log(ConsoleEntry(level: .info, text: "Navigated to \(url?.absoluteString ?? "a new page")"), in: pane)
+        } else {
+            consoles[pane] = nil
+        }
         scripts[pane] = nil
         pauses[pane] = nil
         // The Elements tab asks for the new page's document when it next shows this pane.
@@ -462,6 +473,18 @@ final class Facets {
         timelines[pane] = nil
         metricsAtStart[pane] = nil
         pageCounts[pane] = nil
+    }
+
+    private func clearNetworkLogs() {
+        if !preservesLog {
+            networkLogs = [:]
+        }
+    }
+
+    /// Shows a script at a line in the Sources tab, for the pane whose console named it.
+    func revealSource(_ url: String, line: Int, in pane: Pane.ID) {
+        showTools(.sources, for: pane)
+        revealedSource = (pane, url, line)
     }
 
     /// Runs JavaScript in a pane's page, in either engine, and gives what it returned (text, a number or a truth value).
@@ -707,10 +730,7 @@ final class Facets {
     }
 
     func log(_ entry: ConsoleEntry, in pane: Pane.ID) {
-        consoles[pane, default: []].append(entry)
-        if consoles[pane, default: []].count > ConsoleEntry.limit {
-            consoles[pane]?.removeFirst()
-        }
+        consoles[pane] = ConsoleEntry.appending(entry, to: consoles[pane] ?? [])
     }
 
     /// Runs JavaScript in one pane's page, from its console's prompt, and logs what it returns.

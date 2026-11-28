@@ -15,6 +15,8 @@ struct SourcesView: View {
     @State private var tidied = false
     /// The sites and folders of the outline that are open; they start shut.
     @State private var opened: Set<String> = []
+    /// A script and line asked for from the console, the line in the real file; marked while that script shows.
+    @State private var revealed: (script: String, line: Int)?
     /// The call the variables are shown for; the innermost when nil.
     @State private var frameID: String?
     @State private var variables: [ScopeVariable] = []
@@ -90,7 +92,7 @@ struct SourcesView: View {
             VStack(spacing: 0) {
                 controls(paused: pause != nil)
                 Divider()
-                source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil, in: frame?.scriptID == scriptID ? frame : nil)
+                source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil, in: frame?.scriptID == scriptID ? frame : nil, revealed: revealed.flatMap { $0.script == scriptID ? text?.shownLine(forLine: $0.line, column: 0) : nil })
             }
             if let pause {
                 SideDivider(width: $stopWidth, range: Self.sideWidths, sideLeads: false) { Self.usualStopWidth }
@@ -121,6 +123,7 @@ struct SourcesView: View {
                 text = shown
             }
         }
+        .onChange(of: facets.revealedSource.map { "\($0.pane) \($0.url) \($0.line)" }, initial: true) { reveal() }
         .onChange(of: pause, initial: true) {
             frameID = nil
             if let stop = pause?.frames.first {
@@ -242,7 +245,20 @@ struct SourcesView: View {
 
     /// A script's lines, each with its number; clicking a number sets or removes a breakpoint where that line
     /// starts in the real file.
-    private func source(_ script: SourceScript?, stoppedAt stop: Int?, in frame: Pause.Frame?) -> some View {
+    /// Opens the script and line the console asked for, if it's this device's.
+    private func reveal() {
+        guard let asked = facets.revealedSource, asked.pane == pane.id else { return }
+        facets.revealedSource = nil
+        guard let script = facets.scripts[pane.id]?.last(where: { $0.url == asked.url }) else {
+            facets.notice = "That script isn’t loaded in \(pane.device) any more."
+            return
+        }
+        opened.formUnion(Self.path(to: script.id, in: SourceNode.outline(facets.scripts[pane.id] ?? [])) ?? [])
+        scriptID = script.id
+        revealed = (script.id, asked.line)
+    }
+
+    private func source(_ script: SourceScript?, stoppedAt stop: Int?, in frame: Pause.Frame?, revealed: Int?) -> some View {
         let lines = text?.lines ?? []
         // The shown lines that hold a breakpoint of this script, each with its breakpoint.
         let marked = Dictionary(facets.breakpoints.filter { $0.url == script?.url }.compactMap { breakpoint in text?.shownLine(forLine: breakpoint.line, column: breakpoint.column).map { ($0, breakpoint) } }) { first, _ in first }
@@ -317,7 +333,7 @@ struct SourcesView: View {
                         .frame(height: Self.lineHeight)
                         .padding(.trailing, ToolsDock.inset)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(stop == number ? Color.yellow.opacity(0.25) : .clear)
+                        .background(stop == number ? Color.yellow.opacity(0.25) : revealed == number ? Color.accentColor.opacity(0.18) : .clear)
                         .id(number)
                     }
                 }
@@ -334,9 +350,9 @@ struct SourcesView: View {
                         .controlSize(.small)
                 }
             }
-            .onChange(of: "\(stop ?? -1) \(lines.count)") {
-                if let stop, stop < lines.count {
-                    scroller.scrollTo(stop, anchor: .center)
+            .onChange(of: "\(stop ?? -1) \(revealed ?? -1) \(lines.count)") {
+                if let line = stop ?? revealed, line < lines.count {
+                    scroller.scrollTo(line, anchor: .center)
                 }
             }
         }

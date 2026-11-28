@@ -19,7 +19,7 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 - `Facets/LoadError.swift`: each engine's network errors, worded the same way.
 - `Facets/Simulator.swift`: Open in Simulator, through `xcrun simctl`.
 - `FacetsHelper/`: CEF's helper processes. One `main.cc` builds the five helper apps (plain, Alerts, GPU, Plugin, Renderer).
-- `tools/`: `fetch-cef.sh` downloads the pinned CEF build into `Vendor/` and checks its SHA-1; `embed-cef.sh` is the build phase that copies it into the app; `check-bento.sh`, `check-history.sh`, `check-network.sh`, `check-dom.sh`, `check-application.sh`, `check-debugger.sh`, `check-performance.sh`, `check-difference.sh`, `check-audit.sh`, `check-source.sh`, `check-profile.sh` and `check-timeline.sh` run the checks in `Tests/`.
+- `tools/`: `fetch-cef.sh` downloads the pinned CEF build into `Vendor/` and checks its SHA-1; `embed-cef.sh` is the build phase that copies it into the app; `check-bento.sh`, `check-history.sh`, `check-network.sh`, `check-dom.sh`, `check-application.sh`, `check-debugger.sh`, `check-performance.sh`, `check-difference.sh`, `check-audit.sh`, `check-source.sh`, `check-profile.sh`, `check-timeline.sh` and `check-console.sh` run the checks in `Tests/`.
 
 ## Facts that are easy to get wrong
 

@@ -7,14 +7,47 @@ struct ConsoleEntry: Identifiable {
         case log, info, warning, error, debug
         /// JavaScript the person ran, and its result.
         case input, result
+
+        /// The levels Chrome DevTools filters by, each with the levels it covers; Verbose is off at first, as there.
+        static let filters: [(name: String, levels: Set<Level>, shownAtFirst: Bool)] = [
+            ("Verbose", [.debug], false),
+            ("Info", [.log, .info], true),
+            ("Warnings", [.warning], true),
+            ("Errors", [.error], true),
+        ]
     }
 
     let id = UUID()
     let level: Level
     let text: String
-    /// Where it came from, as "file.js:12", when the engine says.
-    var source: String?
+    /// The script it came from and the line there, counting from 0, when the engine says.
+    var url: String?
+    var line: Int?
     let time = Date()
+    /// How many times in a row the same message came, shown once with this count, as Chrome DevTools does.
+    var repeats = 1
+
+    /// Where it came from, as "file.js:12".
+    var source: String? {
+        guard let url, !url.isEmpty else { return nil }
+        let file = URL(string: url)?.lastPathComponent ?? url
+        return line.map { "\(file):\($0 + 1)" } ?? file
+    }
+
+    /// A console's entries with one more: counted with the last if it's the same message from the same place, and
+    /// with the oldest gone past the limit.
+    static func appending(_ entry: ConsoleEntry, to entries: [ConsoleEntry]) -> [ConsoleEntry] {
+        var entries = entries
+        if let last = entries.last, last.level == entry.level, last.text == entry.text, last.url == entry.url, last.line == entry.line, entry.level != .input, entry.level != .result {
+            entries[entries.count - 1].repeats += 1
+            return entries
+        }
+        entries.append(entry)
+        if entries.count > limit {
+            entries.removeFirst(entries.count - limit)
+        }
+        return entries
+    }
 
     /// Each pane keeps this many lines; older ones go first.
     static let limit = 1_000
@@ -27,24 +60,25 @@ struct ConsoleEntry: Identifiable {
         case "Runtime.consoleAPICalled":
             let arguments = params["args"] as? [[String: Any]] ?? []
             let frame = ((params["stackTrace"] as? [String: Any])?["callFrames"] as? [[String: Any]])?.first
-            self.init(level: Self.level(params["type"] as? String), text: arguments.map(Self.text(of:)).joined(separator: " "), source: Self.source(frame?["url"], frame?["lineNumber"]))
+            self.init(level: Self.level(params["type"] as? String), text: arguments.map(Self.text(of:)).joined(separator: " "), url: frame?["url"] as? String, line: frame?["lineNumber"] as? Int)
         case "Runtime.exceptionThrown":
             guard let details = params["exceptionDetails"] as? [String: Any] else { return nil }
             let exception = details["exception"] as? [String: Any]
             let text = exception?["description"] as? String ?? details["text"] as? String ?? "Uncaught error"
-            self.init(level: .error, text: text, source: Self.source(details["url"], details["lineNumber"]))
+            self.init(level: .error, text: text, url: details["url"] as? String, line: details["lineNumber"] as? Int)
         case "Log.entryAdded":
             guard let entry = params["entry"] as? [String: Any], let text = entry["text"] as? String else { return nil }
-            self.init(level: Self.level(entry["level"] as? String), text: text, source: Self.source(entry["url"], entry["lineNumber"]))
+            self.init(level: Self.level(entry["level"] as? String), text: text, url: entry["url"] as? String, line: entry["lineNumber"] as? Int)
         default:
             return nil
         }
     }
 
-    init(level: Level, text: String, source: String? = nil) {
+    init(level: Level, text: String, url: String? = nil, line: Int? = nil) {
         self.level = level
         self.text = text
-        self.source = source
+        self.url = url
+        self.line = line
     }
 
     /// The result of `Runtime.evaluate`, as a console line: the value, or the error it threw.
@@ -86,12 +120,5 @@ struct ConsoleEntry: Identifiable {
         case "debug", "verbose": .debug
         default: .log
         }
-    }
-
-    private static func source(_ url: Any?, _ line: Any?) -> String? {
-        guard let url = url as? String, !url.isEmpty else { return nil }
-        let file = URL(string: url)?.lastPathComponent ?? url
-        // The protocol counts lines from 0.
-        return (line as? Int).map { "\(file):\($0 + 1)" } ?? file
     }
 }

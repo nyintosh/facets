@@ -81,7 +81,6 @@ struct WebPane: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             followingClick = false
-            facets.consoles[paneID] = nil
             facets.pageCommitted(paneID)
         }
 

@@ -60,7 +60,6 @@ struct ChromiumPane: NSViewRepresentable {
         }
         view.loadStarted = { [facets, id = pane.id] in
             facets.loadErrors[id] = nil
-            facets.consoles[id] = nil
             facets.pageCommitted(id)
         }
         view.loadFailed = { [facets, id = pane.id] code, text, address in
