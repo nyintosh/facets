@@ -175,8 +175,8 @@ struct ContentView: View {
         facets.panes = order.map { facets.panes[$0] }
     }
 
-    /// Over another pane, the dragged one would go before it (the pointer on its left half) or after it (the right
-    /// half). A spot that leaves the order as it is shows nothing.
+    /// Over another pane, or in the gap beside it, the dragged one would go before it (the pointer on its left half)
+    /// or after it (the right half). A spot that leaves the order as it is, or is far from every pane, shows nothing.
     /// The preview follows the pointer exactly; only lifting the pane and the bar moving between gaps animate.
     private func drag(_ id: Pane.ID, to location: CGPoint, frames: [Pane.ID: CGRect]) {
         dragLocation = location
@@ -184,7 +184,9 @@ struct ContentView: View {
             withAnimation(Motion.quick) { dragged = id }
         }
         var next: Insertion?
-        if let (target, frame) = frames.first(where: { $0.key != id && $0.value.contains(location) }),
+        if let (target, frame) = frames.min(by: { distance(from: location, to: $0.value) < distance(from: location, to: $1.value) }),
+           target != id,
+           distance(from: location, to: frame) <= Self.paneSpacing,
            let from = facets.panes.firstIndex(where: { $0.id == id }),
            let to = facets.panes.firstIndex(where: { $0.id == target }) {
             let after = location.x > frame.midX
@@ -194,6 +196,13 @@ struct ContentView: View {
         if next != insertion {
             withAnimation(Motion.quick) { insertion = next }
         }
+    }
+
+    /// How far a point is from a pane: zero inside it.
+    private func distance(from point: CGPoint, to frame: CGRect) -> CGFloat {
+        let dx = max(frame.minX - point.x, 0, point.x - frame.maxX)
+        let dy = max(frame.minY - point.y, 0, point.y - frame.maxY)
+        return hypot(dx, dy)
     }
 
     /// The pane moves once, where the bar showed; dropped anywhere else, it stays.
