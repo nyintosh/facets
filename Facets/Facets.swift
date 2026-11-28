@@ -31,6 +31,7 @@ enum ToolTab: String, CaseIterable, Identifiable {
     case application = "Application"
     case sources = "Sources"
     case performance = "Performance"
+    case audits = "Audits"
 
     var id: Self { self }
 }
