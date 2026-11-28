@@ -5,8 +5,8 @@ import SwiftUI
 /// small changes in place, a little longer when panes move. With Reduce Motion on, panes jump to their places and
 /// things fade instead of moving or scaling.
 enum Motion {
-    /// Panes moving to new places (added, removed, arranged, dropped, rotated, folded, zoomed), and the developer tools
-    /// sliding in, since it moves them too.
+    /// Panes moving to new places (added, removed, dropped, rotated, folded), and the developer tools sliding in,
+    /// since it moves them too.
     static var layout: Animation? {
         reduced ? nil : .smooth(duration: layoutDuration)
     }

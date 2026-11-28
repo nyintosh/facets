@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var dragged: Pane.ID?
     @State private var dragLocation = CGPoint.zero
     @State private var insertion: Insertion?
+    /// The panes were just repacked (Arrange Panes, Zoom to Fit): they're hidden at their new places, about to fade in.
+    @State private var repacked = false
 
     /// Before or after another pane in the order.
     private struct Insertion: Equatable {
@@ -73,11 +75,11 @@ struct ContentView: View {
                 .pointerStyle(dragged == nil ? nil : .grabActive)
                 .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
                 .coordinateSpace(.named(PaneView.dragSpace))
-                // Panes move to their new places when the set, the order or a screen changes, or Zoom to Fit; never while
-                // the window is resized, which follows the pointer.
+                .opacity(repacked ? 0 : 1)
+                // Panes move to their new places when the set, the order or a screen changes; never while the window
+                // is resized, which follows the pointer, nor when they're repacked (see `repack`).
                 .animation(Motion.layout, value: facets.panes.map(\.id))
                 .animation(Motion.layout, value: facets.panes.map(\.screen))
-                .animation(Motion.layout, value: facets.zoomToFit)
                 .padding(Self.padding)
                 .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .top)
             }
@@ -186,7 +188,8 @@ struct ContentView: View {
                 .help(facets.showsTools ? "Hide Developer Tools" : "Show Developer Tools")
             }
         }
-        .onChange(of: facets.arrangeRequests) { arrange() }
+        .onChange(of: facets.arrangeRequests) { repack(arrange) }
+        .onChange(of: facets.zoomToFit) { repack {} }
         // The tools grow or shrink to take the height under the panes, which keep the size they have.
         .onChange(of: facets.fitToolsRequests) {
             let unused = room.height - layout(in: room).size.height
@@ -215,6 +218,20 @@ struct ContentView: View {
             frames[pane.id] = CGRect(origin: origin, size: size)
         }
         return frames
+    }
+
+    /// Repacking sends most panes to new places at once, where moving them would pass them over each other. So
+    /// they go straight to their places, unseen, and fade in there.
+    private func repack(_ change: () -> Void) {
+        var jump = Transaction()
+        jump.disablesAnimations = true
+        withTransaction(jump) {
+            change()
+            repacked = true
+        }
+        DispatchQueue.main.async {
+            withAnimation(Motion.quick) { repacked = false }
+        }
     }
 
     /// Puts the panes in the order that packs best: the largest pages that still all fit.
