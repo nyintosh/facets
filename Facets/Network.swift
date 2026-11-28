@@ -50,6 +50,101 @@ struct NetworkRequest: Identifiable, Equatable {
     var failure: String?
     var requestHeaders: [String: String] = [:]
     var responseHeaders: [String: String] = [:]
+    /// What the request sent with it, such as a form or JSON, when the engine gives it.
+    var requestBody: String?
+    /// How long each part of the request took before its response began, in milliseconds.
+    var timing: Timing?
+
+    /// The parts of a request before its response began, in milliseconds; nil for a part that didn't happen, as when
+    /// a connection was reused.
+    struct Timing: Equatable {
+        /// Waiting to be sent: for a free connection, or behind other requests.
+        var queued: Double?
+        var dns: Double?
+        var connect: Double?
+        var tls: Double?
+        /// From sending the request to the first byte of its response.
+        var waiting: Double?
+
+        /// From a response's `timing`. Chromium gives milliseconds after `requestTime` (dnsStart, connectStart,
+        /// sslStart, sendStart, receiveHeadersEnd); WebKit gives milliseconds after `startTime` (domainLookupStart,
+        /// connectStart, secureConnectionStart, requestStart, responseStart). Both use -1 for a part that didn't happen.
+        init?(_ value: Any?) {
+            guard let timing = value as? [String: Any] else { return nil }
+            func at(_ key: String) -> Double? {
+                (timing[key] as? NSNumber).map(\.doubleValue).flatMap { $0 >= 0 ? $0 : nil }
+            }
+            func span(_ from: Double?, _ to: Double?) -> Double? {
+                guard let from, let to, to >= from else { return nil }
+                return to - from
+            }
+            let chromium = timing["requestTime"] != nil
+            let dnsStart = at(chromium ? "dnsStart" : "domainLookupStart"), dnsEnd = at(chromium ? "dnsEnd" : "domainLookupEnd")
+            let connectStart = at("connectStart"), connectEnd = at("connectEnd")
+            let tlsStart = at(chromium ? "sslStart" : "secureConnectionStart")
+            let sent = at(chromium ? "sendStart" : "requestStart"), firstByte = at(chromium ? "receiveHeadersEnd" : "responseStart")
+            guard firstByte != nil else { return nil }
+            queued = dnsStart ?? connectStart ?? sent
+            dns = span(dnsStart, dnsEnd)
+            tls = span(tlsStart, chromium ? at("sslEnd") : connectEnd)
+            connect = span(connectStart, tlsStart ?? connectEnd)
+            waiting = span(sent, firstByte)
+        }
+    }
+
+    /// The address's query, name by name, as it was sent.
+    var query: [(name: String, value: String)] {
+        (URLComponents(string: url)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+    }
+
+    /// A cookie a request sent or its response set: its name and value, and for a set one, what came after them,
+    /// such as "Path=/; HttpOnly".
+    struct Cookie: Equatable {
+        var name: String
+        var value: String
+        var attributes = ""
+    }
+
+    /// The cookies the request sent, from its Cookie header.
+    var sentCookies: [Cookie] {
+        header("cookie", in: requestHeaders).flatMap { $0.components(separatedBy: ";") }.compactMap { pair in
+            let parts = pair.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            return parts.first.flatMap { $0.isEmpty ? nil : Cookie(name: $0, value: parts.count > 1 ? parts[1] : "") }
+        }
+    }
+
+    /// The cookies the response set, from its Set-Cookie headers; the engines join several with a line break.
+    var setCookies: [Cookie] {
+        header("set-cookie", in: responseHeaders).flatMap { $0.components(separatedBy: "\n") }.compactMap { line in
+            let parts = line.split(separator: ";", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let pair = parts.first?.split(separator: "=", maxSplits: 1).map(String.init) ?? []
+            guard let name = pair.first, !name.isEmpty else { return nil }
+            return Cookie(name: name, value: pair.count > 1 ? pair[1] : "", attributes: parts.count > 1 ? parts[1] : "")
+        }
+    }
+
+    /// A header's values whatever the case of its name, as engines report names differently.
+    private func header(_ name: String, in headers: [String: String]) -> [String] {
+        headers.filter { $0.key.lowercased() == name }.map(\.value)
+    }
+
+    /// A curl command that makes the same request.
+    var curl: String {
+        func quoted(_ text: String) -> String {
+            "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        var parts = ["curl", quoted(url)]
+        if method != "GET" {
+            parts += ["-X", method]
+        }
+        for (name, value) in requestHeaders.sorted(by: { $0.key < $1.key }) {
+            parts += ["-H", quoted("\(name): \(value)")]
+        }
+        if let requestBody {
+            parts += ["--data-raw", quoted(requestBody)]
+        }
+        return parts.joined(separator: " ")
+    }
 
     /// The last part of the address, as browsers' network lists name a request.
     var name: String {
@@ -71,6 +166,9 @@ struct NetworkLog {
     /// The protocol's clock at the first request; times are kept from there.
     private var origin: Double?
     private var redirects = 0
+    /// Chromium reports the headers really sent and received, cookies included, in events of their own that can come
+    /// before the request they belong to; those wait here until it's known.
+    private var extraHeaders: [String: (sent: [String: String], received: [String: String])] = [:]
 
     /// Each pane keeps this many requests; older ones go first.
     static let limit = 2_000
@@ -92,9 +190,12 @@ struct NetworkLog {
                 redirects += 1
                 requests[index].id = "\(id)-redirect-\(redirects)"
             }
-            requests.append(NetworkRequest(id: id, url: url, method: request["method"] as? String ?? "GET", kind: .init(protocolType: params["type"] as? String), start: start, requestHeaders: Self.headers(request["headers"])))
+            requests.append(NetworkRequest(id: id, url: url, method: request["method"] as? String ?? "GET", kind: .init(protocolType: params["type"] as? String), start: start, requestHeaders: Self.headers(request["headers"]), requestBody: request["postData"] as? String))
+            addExtraHeaders(to: requests.count - 1)
             if requests.count > Self.limit {
-                requests.removeFirst(requests.count - Self.limit)
+                let gone = requests.prefix(requests.count - Self.limit).map(\.id)
+                requests.removeFirst(gone.count)
+                gone.forEach { extraHeaders[$0] = nil }
             }
         case "Network.responseReceived":
             guard let index = index(of: id), let response = params["response"] as? [String: Any] else { return }
@@ -112,6 +213,16 @@ struct NetworkLog {
             let webKitBytes = (metrics?["responseBodyBytesReceived"] as? Double).map { $0 + (metrics?["responseHeaderBytesReceived"] as? Double ?? 0) }
             if let bytes = params["encodedDataLength"] as? Double ?? webKitBytes, bytes >= 0 {
                 requests[index].size = Int(bytes)
+            }
+        case "Network.requestWillBeSentExtraInfo", "Network.responseReceivedExtraInfo":
+            let headers = Self.headers(params["headers"])
+            if method == "Network.requestWillBeSentExtraInfo" {
+                extraHeaders[id, default: ([:], [:])].sent.merge(headers) { _, extra in extra }
+            } else {
+                extraHeaders[id, default: ([:], [:])].received.merge(headers) { _, extra in extra }
+            }
+            if let index = index(of: id) {
+                addExtraHeaders(to: index)
             }
         case "Network.requestServedFromCache":
             // Chromium, for its memory cache.
@@ -132,6 +243,13 @@ struct NetworkLog {
         }
     }
 
+    /// Adds the extra headers known for a request to the ones it was reported with, the extra ones winning.
+    private mutating func addExtraHeaders(to index: Int) {
+        guard let extra = extraHeaders[requests[index].id] else { return }
+        requests[index].requestHeaders.merge(extra.sent) { _, extra in extra }
+        requests[index].responseHeaders.merge(extra.received) { _, extra in extra }
+    }
+
     private func index(of id: String) -> Int? {
         requests.lastIndex { $0.id == id }
     }
@@ -141,6 +259,8 @@ struct NetworkLog {
         requests[index].statusText = response["statusText"] as? String ?? ""
         requests[index].mimeType = response["mimeType"] as? String ?? ""
         requests[index].responseHeaders = Self.headers(response["headers"])
+        requests[index].timing = NetworkRequest.Timing(response["timing"])
+        addExtraHeaders(to: index)
         // Chromium flags a cached response; WebKit names where it came from.
         let source = response["source"] as? String ?? ""
         requests[index].fromCache = requests[index].fromCache || response["fromDiskCache"] as? Bool == true || source.hasSuffix("cache")

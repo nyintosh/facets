@@ -45,6 +45,32 @@ struct NetworkCheck {
         }
         laptop.apply("Network.requestWillBeSent", ["requestId": "0", "timestamp": 1.0, "type": "Document", "request": ["url": "https://shop.test/", "method": "GET", "headers": [:]]])
         check(NetworkLog.uneven(["phone": phone, "laptop": laptop]) == ["https://shop.test/hero-small.jpg": ["phone"]], "requests only some devices make are found")
+        // Timing, in each engine's shape, and what a reused connection leaves out.
+        let chromiumTiming = NetworkRequest.Timing(["requestTime": 100.0, "dnsStart": 2.0, "dnsEnd": 12.0, "connectStart": 12.0, "connectEnd": 60.0, "sslStart": 30.0, "sslEnd": 60.0, "sendStart": 61.0, "sendEnd": 61.5, "receiveHeadersEnd": 141.0])
+        check(chromiumTiming.map { [$0.queued, $0.dns, $0.connect, $0.tls, $0.waiting] } == [2, 10, 18, 30, 80], "Chromium's timing splits into its parts")
+        let webKitTiming = NetworkRequest.Timing(["startTime": 5.0, "domainLookupStart": -1.0, "domainLookupEnd": -1.0, "connectStart": -1.0, "connectEnd": -1.0, "secureConnectionStart": -1.0, "requestStart": 3.0, "responseStart": 43.0])
+        check(webKitTiming.map { [$0.queued, $0.dns, $0.connect, $0.tls, $0.waiting] } == [3, nil, nil, nil, 40], "a reused connection has no DNS, connect or TLS")
+        check(NetworkRequest.Timing(nil) == nil && NetworkRequest.Timing(["requestTime": 1.0]) == nil, "no timing without a first byte")
+
+        // A request as curl, quoted for the shell, and its query.
+        var post = NetworkRequest(id: "p", url: "https://api.test/cart?id=7&q=a%20b", method: "POST", kind: .fetch, start: 0)
+        post.requestHeaders = ["Content-Type": "application/json", "X-Note": "it's"]
+        post.requestBody = #"{"sku":"A1"}"#
+        check(post.curl == #"curl 'https://api.test/cart?id=7&q=a%20b' -X POST -H 'Content-Type: application/json' -H 'X-Note: it'\''s' --data-raw '{"sku":"A1"}'"#, "curl repeats the request, safely quoted")
+        check(post.query.map { "\($0.name)=\($0.value)" } == ["id=7", "q=a b"], "the query is read name by name")
+        var withCookies = NetworkRequest(id: "c", url: "https://shop.test/", method: "GET", kind: .document, start: 0)
+        withCookies.requestHeaders = ["Cookie": "sid=abc; theme=dark;flag"]
+        withCookies.responseHeaders = ["set-cookie": "sid=xyz; Path=/; HttpOnly\nlang=th"]
+        check(withCookies.sentCookies == [.init(name: "sid", value: "abc"), .init(name: "theme", value: "dark"), .init(name: "flag", value: "")], "sent cookies are read from the Cookie header")
+        check(withCookies.setCookies == [.init(name: "sid", value: "xyz", attributes: "Path=/; HttpOnly"), .init(name: "lang", value: "th")], "set cookies are read line by line, with what follows them")
+        // Chromium's extra headers, before and after the request they belong to.
+        var extra = NetworkLog()
+        extra.apply("Network.requestWillBeSentExtraInfo", ["requestId": "e", "headers": ["Cookie": "sid=abc"]])
+        extra.apply("Network.requestWillBeSent", ["requestId": "e", "timestamp": 1.0, "type": "Fetch", "request": ["url": "https://shop.test/api", "method": "GET", "headers": ["Accept": "*/*"]]])
+        extra.apply("Network.responseReceived", ["requestId": "e", "timestamp": 1.1, "type": "Fetch", "response": ["status": 200.0, "mimeType": "application/json", "headers": ["Content-Type": "application/json"]]])
+        extra.apply("Network.responseReceivedExtraInfo", ["requestId": "e", "headers": ["Content-Type": "application/json", "Set-Cookie": "cart=7; Path=/"]])
+        check(extra.requests[0].requestHeaders == ["Accept": "*/*", "Cookie": "sid=abc"] && extra.requests[0].sentCookies.map(\.name) == ["sid"], "extra request headers that came first are added")
+        check(extra.requests[0].setCookies.map(\.name) == ["cart"], "extra response headers that came after are added")
         print("Network checks passed.")
     }
 

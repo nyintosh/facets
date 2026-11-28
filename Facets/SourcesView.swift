@@ -294,7 +294,7 @@ struct SourcesView: View {
                                 HStack(spacing: 0) {
                                     ForEach(Array(Self.pieces(line).enumerated()), id: \.offset) { index, piece in
                                         Text(piece.text)
-                                            .foregroundStyle(Self.color(piece.kind))
+                                            .foregroundStyle(piece.kind.color)
                                             .onHover { inside in hover(inside ? Hover(line: number, piece: index) : nil, piece, in: frame) }
                                             .popover(isPresented: Binding { hovered?.line == number && hovered?.piece == index && hovered?.value != nil } set: { if !$0 { hovered = nil } }, arrowEdge: .bottom) {
                                                 Text("\(piece.text): \(hovered?.value ?? "")")
@@ -307,7 +307,7 @@ struct SourcesView: View {
                                     }
                                 }
                             } else {
-                                Self.pieces(line).reduce(Text("")) { Text("\($0)\(Text($1.text).foregroundStyle(Self.color($1.kind)))") }
+                                Self.pieces(line).reduce(Text("")) { Text("\($0)\(Text($1.text).foregroundStyle($1.kind.color))") }
                                     .textSelection(.enabled)
                             }
                         }
@@ -365,17 +365,6 @@ struct SourcesView: View {
             if hovered == hover, !threw {
                 hovered?.value = value
             }
-        }
-    }
-
-    private static func color(_ kind: SourceText.Kind) -> Color {
-        switch kind {
-        case .plain: .primary
-        case .keyword: Color(nsColor: .systemPurple)
-        case .string: Color(nsColor: .systemRed)
-        case .number: Color(nsColor: .systemBlue)
-        case .comment: Color(nsColor: .systemGreen)
-        case .regex: Color(nsColor: .systemOrange)
         }
     }
 
@@ -439,5 +428,19 @@ struct SourcesView: View {
             .padding(ToolsDock.inset)
         }
         .background(.background)
+    }
+}
+
+extension SourceText.Kind {
+    /// The colour code of this kind shows in, as Xcode's default theme gives it.
+    var color: Color {
+        switch self {
+        case .plain: .primary
+        case .keyword: Color(nsColor: .systemPurple)
+        case .string: Color(nsColor: .systemRed)
+        case .number: Color(nsColor: .systemBlue)
+        case .comment: Color(nsColor: .systemGreen)
+        case .regex: Color(nsColor: .systemOrange)
+        }
     }
 }

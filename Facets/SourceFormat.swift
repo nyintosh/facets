@@ -35,9 +35,11 @@ nonisolated struct SourceText: Equatable, Sendable {
 
     /// The script as written, or tidied: one statement to a line, blocks indented. Tidying only moves the spaces
     /// and line breaks between pieces of code; nothing inside a string, a comment or a pattern changes.
-    init(_ source: String, tidied: Bool) {
+    /// `styles` reads the text as CSS: no spaces around operators, which in CSS join words (`system-ui`) and values
+    /// (`16px/1.4`), and a space after a colon only in a declaration, never in a selector (`a:hover`).
+    init(_ source: String, tidied: Bool, styles: Bool = false) {
         let tokens = Self.tokens(Array(source.utf16))
-        lines = tidied ? Self.tidy(tokens) : Self.asWritten(tokens)
+        lines = tidied ? Self.tidy(tokens, styles: styles) : Self.asWritten(tokens)
     }
 
     // MARK: - Reading the code
@@ -214,7 +216,7 @@ nonisolated struct SourceText: Equatable, Sendable {
 
     /// One statement to a line: a line ends after `{`, after `;` and after a block's `}`, and inside braces after
     /// each `,`; each block is one step in. Operators between two values get a space on each side.
-    private static func tidy(_ tokens: [Token]) -> [Line] {
+    private static func tidy(_ tokens: [Token], styles: Bool) -> [Line] {
         let code = tokens.filter { $0.shape != .newline }
         var lines: [Line] = []
         var current: Line?
@@ -314,6 +316,10 @@ nonisolated struct SourceText: Equatable, Sendable {
                         place(token)
                         end()
                     }
+                case ":" where styles:
+                    // A declaration's colon is followed by its value, then `;` or `}`; a selector's by its `{`.
+                    let selector = code[(index + 1)...].first { $0.shape == .punctuation && [";", "}", "{"].contains($0.text) }?.text == "{"
+                    place(token, selector || next == nil ? ":" : ": ")
                 case ":":
                     // The second half of a choice stands between two values; after a name or a `case`, it only ends it.
                     if choices[choices.count - 1] > 0 {
@@ -322,7 +328,7 @@ nonisolated struct SourceText: Equatable, Sendable {
                     } else {
                         place(token, next == nil ? ":" : ": ")
                     }
-                case _ where betweenValues.contains(token.text) && (wasAfterValue || !["+", "-"].contains(token.text)):
+                case _ where !styles && betweenValues.contains(token.text) && (wasAfterValue || !["+", "-"].contains(token.text)):
                     if token.text == "?" {
                         choices[choices.count - 1] += 1
                     }

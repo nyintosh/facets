@@ -50,6 +50,8 @@ struct SourceFormatCheck {
         let commented = SourceText("a();// why\nb();", tidied: true)
         check(text(commented) == ["a();", "// why", "b();"], "a line comment ends its line")
 
+        let css = SourceText("body{margin:0;font:16px/1.4 system-ui}a:hover,li>a{color:#c00}@media (max-width:600px){h1{font-size:2em}}", tidied: true, styles: true)
+        check(text(css) == ["body {", "  margin: 0;", "  font: 16px/1.4 system-ui", "}", "a:hover, li>a {", "  color: #c00", "}", "@media (max-width:600px) {", "  h1 {", "    font-size: 2em", "  }", "}"], "styles keep their words and values whole, and a selector's colon")
         check(SourceText.looksMinified(String(repeating: "var a=1;", count: 200)) && !SourceText.looksMinified("function a() {\n  return 1\n}\n"), "long lines read as minified")
         print("Source format checks passed.")
     }
