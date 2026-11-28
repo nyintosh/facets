@@ -13,8 +13,8 @@ struct SourcesView: View {
     @State private var text: SourceText?
     /// Whether the script is shown tidied: one statement to a line. A minified script starts that way.
     @State private var tidied = false
-    /// The sites and folders of the outline the person shut.
-    @State private var closed: Set<String> = []
+    /// The sites and folders of the outline that are open; they start shut.
+    @State private var opened: Set<String> = []
     /// The call the variables are shown for; the innermost when nil.
     @State private var frameID: String?
     @State private var variables: [ScopeVariable] = []
@@ -36,14 +36,32 @@ struct SourcesView: View {
         let pause = facets.pauses[pane.id]
         let frame = pause?.frames.first { $0.id == frameID } ?? pause?.frames.first
         HStack(spacing: 0) {
-            List(selection: $scriptID) {
-                ForEach(SourceNode.outline(scripts)) { site in
-                    row(site)
+            VStack(spacing: 0) {
+                List(selection: $scriptID) {
+                    ForEach(SourceNode.outline(scripts)) { site in
+                        row(site)
+                    }
                 }
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .controlSize(.small)
+                Divider()
+                HStack {
+                    Button("Expand All", systemImage: "rectangle.expand.vertical") {
+                        opened = Self.folders(SourceNode.outline(scripts))
+                    }
+                    .help("Expand All")
+                    Button("Collapse All", systemImage: "rectangle.compress.vertical") { opened = [] }
+                        .help("Collapse All")
+                        .disabled(opened.isEmpty)
+                    Spacer()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(scripts.isEmpty)
+                .padding(.horizontal, ToolsDock.inset)
+                .padding(.vertical, 6)
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .controlSize(.small)
             .frame(width: listWidth)
             .overlay {
                 if scripts.isEmpty {
@@ -56,7 +74,7 @@ struct SourcesView: View {
             }
             SideDivider(width: $listWidth, range: Self.sideWidths, sideLeads: true) {
                 // The longest name at its depth in the outline.
-                Self.fittedWidth(SourceNode.outline(scripts), depth: 0)
+                Self.fittedWidth(SourceNode.outline(scripts), depth: 0, opened: opened)
             }
             VStack(spacing: 0) {
                 controls(paused: pause != nil)
@@ -97,6 +115,8 @@ struct SourcesView: View {
             frameID = nil
             if let stop = pause?.frames.first {
                 scriptID = stop.scriptID
+                // The outline opens down to the script the page stopped in.
+                opened.formUnion(Self.path(to: stop.scriptID, in: SourceNode.outline(facets.scripts[pane.id] ?? [])) ?? [])
             }
         }
         .task(id: frame) {
@@ -111,8 +131,7 @@ struct SourcesView: View {
         }
     }
 
-    /// A site or folder, opened to show what it holds, or a script. Sites and folders start open; `closed` has the
-    /// ones the person shut.
+    /// A site or folder, which opens to show what it holds, or a script.
     private func row(_ node: SourceNode) -> AnyView {
         if let script = node.script {
             return AnyView(
@@ -123,11 +142,11 @@ struct SourcesView: View {
             )
         }
         return AnyView(
-            DisclosureGroup(isExpanded: Binding { !closed.contains(node.id) } set: { open in
+            DisclosureGroup(isExpanded: Binding { opened.contains(node.id) } set: { open in
                 if open {
-                    closed.remove(node.id)
+                    opened.insert(node.id)
                 } else {
-                    closed.insert(node.id)
+                    opened.remove(node.id)
                 }
             }) {
                 ForEach(node.children) { child in
@@ -140,10 +159,32 @@ struct SourcesView: View {
         )
     }
 
+    /// Every site and folder of an outline, for Expand All.
+    private static func folders(_ nodes: [SourceNode]) -> Set<String> {
+        Set(nodes.filter { $0.script == nil }.flatMap { [$0.id] + folders($0.children) })
+    }
+
+    /// The sites and folders above a script, or nil if the outline doesn't hold it.
+    private static func path(to script: String, in nodes: [SourceNode]) -> [String]? {
+        for node in nodes {
+            if node.script?.id == script {
+                return []
+            }
+            if let below = path(to: script, in: node.children) {
+                return [node.id] + below
+            }
+        }
+        return nil
+    }
+
     private static let depthIndent = 16.0
 
-    private static func fittedWidth(_ nodes: [SourceNode], depth: Int) -> Double {
-        nodes.map { max(SideDivider.width(fitting: [$0.name]) + Double(depth) * depthIndent + depthIndent, fittedWidth($0.children, depth: depth + 1)) }.max() ?? 0
+    /// The width that shows the longest name among the rows in view: those under open sites and folders.
+    private static func fittedWidth(_ nodes: [SourceNode], depth: Int, opened: Set<String>) -> Double {
+        nodes.map { node in
+            let own = SideDivider.width(fitting: [node.name]) + Double(depth) * depthIndent + depthIndent
+            return opened.contains(node.id) ? max(own, fittedWidth(node.children, depth: depth + 1, opened: opened)) : own
+        }.max() ?? 0
     }
 
     private func controls(paused: Bool) -> some View {
