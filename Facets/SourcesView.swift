@@ -25,6 +25,20 @@ struct SourcesView: View {
     /// The shown line whose breakpoint condition is being typed, and the text so far.
     @State private var conditionLine: Int?
     @State private var condition = ""
+    /// Searching inside every script, as Chrome DevTools' Search does: the text, and the lines found, by script.
+    @State private var searching = false
+    @State private var query = ""
+    @State private var found: [Found] = []
+    @State private var searchedFor: String?
+
+    private struct Found: Identifiable {
+        let script: SourceScript
+        /// From 0, as the protocols count.
+        let line: Int
+        let text: String
+
+        var id: String { "\(script.id) \(line)" }
+    }
 
     private struct Hover: Equatable {
         var line: Int
@@ -50,23 +64,32 @@ struct SourcesView: View {
         let frame = pause?.frames.first { $0.id == frameID } ?? pause?.frames.first
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                List(selection: $scriptID) {
-                    ForEach(SourceNode.outline(scripts)) { site in
-                        row(site)
+                if searching {
+                    search
+                } else {
+                    List(selection: $scriptID) {
+                        ForEach(SourceNode.outline(scripts)) { site in
+                            row(site)
+                        }
                     }
+                    .listStyle(.sidebar)
+                    .scrollContentBackground(.hidden)
+                    .controlSize(.small)
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                .controlSize(.small)
                 Divider()
                 HStack {
+                    Toggle(isOn: $searching) {
+                        Label("Search in All Scripts", systemImage: "magnifyingglass")
+                    }
+                    .toggleStyle(.button)
+                    .help("Search in All Scripts")
                     Button("Expand All", systemImage: "rectangle.expand.vertical") {
                         opened = Self.folders(SourceNode.outline(scripts))
                     }
                     .help("Expand All")
                     Button("Collapse All", systemImage: "rectangle.compress.vertical") { opened = [] }
                         .help("Collapse All")
-                        .disabled(opened.isEmpty)
+                        .disabled(opened.isEmpty || searching)
                     Spacer()
                 }
                 .labelStyle(.iconOnly)
@@ -77,7 +100,7 @@ struct SourcesView: View {
             }
             .frame(width: listWidth)
             .overlay {
-                if scripts.isEmpty {
+                if scripts.isEmpty, !searching {
                     Text(facets.url == nil ? "Open a page to see its scripts." : filter.isEmpty ? "No scripts yet. Reload if the page has some." : "No scripts match “\(filter)”.")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
@@ -381,6 +404,78 @@ struct SourcesView: View {
             if hovered == hover, !threw {
                 hovered?.value = value
             }
+        }
+    }
+
+    /// A field for the text, then each script's lines that hold it; a line opens its script there.
+    private var search: some View {
+        VStack(spacing: 0) {
+            TextField("Search in All Scripts", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .onSubmit(runSearch)
+                .padding(ToolsDock.inset)
+            List {
+                ForEach(Dictionary(grouping: found, by: \.script.id).sorted { $0.key < $1.key }, id: \.key) { _, lines in
+                    Section(lines[0].script.url.split(separator: "/").last.map(String.init) ?? lines[0].script.url) {
+                        ForEach(lines) { line in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("\(line.line + 1)")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.tertiary)
+                                Text(line.text)
+                                    .lineLimit(1)
+                            }
+                            .font(.system(size: 11, design: .monospaced))
+                            .contentShape(.rect)
+                            .onTapGesture {
+                                scriptID = line.script.id
+                                revealed = (line.script.id, line.line)
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if let searchedFor, found.isEmpty {
+                    Text("No matches for “\(searchedFor)”.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .padding()
+                }
+            }
+        }
+    }
+
+    /// Asks the engine for the lines holding the text in each of the device's scripts.
+    private func runSearch() {
+        let text = query
+        found = []
+        searchedFor = nil
+        guard !text.isEmpty else { return }
+        let scripts = facets.scripts[pane.id] ?? []
+        var waiting = scripts.count
+        for script in scripts {
+            facets.inspector(pane.id, send: "Debugger.searchInContent", params: ["scriptId": script.id, "query": text, "caseSensitive": false, "isRegex": false]) { result in
+                guard query == text else { return }
+                for match in result?["result"] as? [[String: Any]] ?? [] {
+                    if let line = (match["lineNumber"] as? NSNumber)?.intValue, let content = match["lineContent"] as? String {
+                        // A minified script is one long line; show the part around the text.
+                        let start = content.range(of: text, options: .caseInsensitive).flatMap { content.index($0.lowerBound, offsetBy: -40, limitedBy: content.startIndex) } ?? content.startIndex
+                        let around = content[start...]
+                        found.append(Found(script: script, line: line, text: String(around.prefix(200)).trimmingCharacters(in: .whitespaces)))
+                    }
+                }
+                waiting -= 1
+                if waiting == 0 {
+                    searchedFor = text
+                }
+            }
+        }
+        if scripts.isEmpty {
+            searchedFor = text
         }
     }
 
