@@ -153,7 +153,15 @@ struct WebPane: NSViewRepresentable {
             webView.observe(\.isLoading) { webView, _ in MainActor.assumeIsolated { report(webView) } },
             webView.observe(\.canGoBack) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
             webView.observe(\.canGoForward) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
-            webView.observe(\.title) { [facets] webView, _ in MainActor.assumeIsolated { facets.titleChanged(webView.title ?? "") } },
+            webView.observe(\.title) { [facets, id = pane.id] webView, _ in
+                MainActor.assumeIsolated {
+                    facets.titleChanged(webView.title ?? "")
+                    // The title arrives with the page's head, which names the icon.
+                    if webView.title?.isEmpty == false {
+                        facets.findIcon(in: id)
+                    }
+                }
+            },
         ]
         let view = ScaledWebView(webView: webView)
         update(view, context: context)

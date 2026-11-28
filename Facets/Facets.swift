@@ -72,6 +72,8 @@ final class Facets {
     var simulators: Set<String> = []
     /// The pages this window has shown, for the History menu and window.
     let history = History(file: URL.applicationSupportDirectory.appending(path: "Facets/History.json"))
+    /// The sites' icons, for the address field, its suggestions and the history.
+    let favicons = Favicons(folder: URL.applicationSupportDirectory.appending(path: "Facets/Favicons"))
     /// Counts History › Clear History requests; the window asks how much to clear on each one.
     var clearHistoryRequests = 0
 
@@ -264,6 +266,16 @@ final class Facets {
     func titleChanged(_ title: String) {
         if let url {
             history.titled(url, title)
+        }
+    }
+
+    /// A pane's page has loaded: its site's icon is found there, for the lists that show the site.
+    func findIcon(in pane: Pane.ID) {
+        guard let page = url else { return }
+        evaluate(Favicons.script, in: pane) { [weak self] value in
+            if let address = value as? String, let icon = URL(string: address), self?.url == page {
+                self?.favicons.fetch(icon, for: page)
+            }
         }
     }
 

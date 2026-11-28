@@ -49,9 +49,19 @@ struct AddressBar: View {
             // At rest the field is clear and this shows the site in its place, because a text field's alignment
             // can't animate. Editing starts at once; when it ends, the site fades in where the typed text was and
             // slides back to the centre.
-            Text(facets.url == nil ? AddressTextField.placeholder : (showsFullAddress ? facets.url?.absoluteString : facets.siteName) ?? "")
-                .foregroundStyle(facets.url == nil ? .tertiary : .primary)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                // The site's own icon goes with its name.
+                if let icon = facets.favicons.icon(for: facets.url) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: Favicons.side, height: Favicons.side)
+                        .clipShape(.rect(cornerRadius: 3))
+                }
+                Text(facets.url == nil ? AddressTextField.placeholder : (showsFullAddress ? facets.url?.absoluteString : facets.siteName) ?? "")
+                    .foregroundStyle(facets.url == nil ? .tertiary : .primary)
+                    .lineLimit(1)
+            }
                 .frame(maxWidth: .infinity, alignment: editing ? .leading : .center)
                 .padding(.horizontal, (editing ? Self.editingSideRoom : Self.sideRoom) + AddressTextField.textInset)
                 .opacity(editing ? 0 : 1)
@@ -59,7 +69,7 @@ struct AddressBar: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 
-            AddressTextField(text: $text, fullAddress: facets.url?.absoluteString ?? "", shown: editing, history: facets.history, focusRequests: facets.addressRequests) { editing in
+            AddressTextField(text: $text, fullAddress: facets.url?.absoluteString ?? "", shown: editing, history: facets.history, favicons: facets.favicons, focusRequests: facets.addressRequests) { editing in
                 self.editing = editing
                 showAddress(editing: editing)
             } submit: {
@@ -178,6 +188,7 @@ private struct AddressTextField: NSViewRepresentable {
     /// Clear at rest, so the site under it shows; it still takes the click that starts editing.
     let shown: Bool
     let history: History
+    let favicons: Favicons
     /// File › Open Location requests; each new one focuses the field.
     let focusRequests: Int
     let editingChanged: (Bool) -> Void
@@ -227,6 +238,7 @@ private struct AddressTextField: NSViewRepresentable {
             // Under the field's capsule, which is wider than the field by the room on its sides.
             let frame = field.convert(field.bounds, to: nil)
             let capsule = NSRect(x: frame.minX - AddressBar.editingSideRoom, y: frame.midY - AddressBar.height / 2, width: frame.width + AddressBar.editingSideRoom * 2, height: AddressBar.height)
+            suggestions.favicons = parent.favicons
             suggestions.choose = { [weak self, weak field] visit in
                 self?.parent.text = visit.url.absoluteString
                 self?.parent.submit()

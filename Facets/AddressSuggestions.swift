@@ -7,6 +7,8 @@ import SwiftUI
 final class AddressSuggestions {
     var visits: [Visit] = []
     var selected: Int?
+    /// The sites' icons, for the rows.
+    @ObservationIgnored var favicons: Favicons?
     @ObservationIgnored var choose: (Visit) -> Void = { _ in }
 
     @ObservationIgnored private var panel: NSPanel?
@@ -83,9 +85,9 @@ struct AddressSuggestionList: View {
             ForEach(Array(suggestions.visits.enumerated()), id: \.element.id) { index, visit in
                 let selected = suggestions.selected == index
                 HStack(spacing: 8) {
-                    Image(systemName: "globe")
-                        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-                        .accessibilityHidden(true)
+                    if let favicons = suggestions.favicons {
+                        SiteIcon(favicons: favicons, url: visit.url)
+                    }
                     Text(visit.name)
                         .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                         .layoutPriority(1)

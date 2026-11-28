@@ -16,9 +16,12 @@ struct HistoryView: View {
         let days = History.days(history.search(search))
         Table(of: Visit.self, selection: $selection) {
             TableColumn("Website") { visit in
-                Text(visit.name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    SiteIcon(favicons: facets.favicons, url: visit.url)
+                    Text(visit.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             TableColumn("Address") { visit in
                 Text(visit.url.absoluteString)
@@ -121,9 +124,16 @@ struct HistoryMenuItems: View {
     }
 
     private func item(_ visit: Visit) -> some View {
-        Button(visit.name.count > Self.nameLimit ? visit.name.prefix(Self.nameLimit) + "…" : visit.name) {
+        Button {
             facets.url = visit.url
             openWindow(id: FacetsApp.windowID)
+        } label: {
+            let name = visit.name.count > Self.nameLimit ? visit.name.prefix(Self.nameLimit) + "…" : visit.name
+            if let icon = facets.favicons.icon(for: visit.url) {
+                Label { Text(name) } icon: { Image(nsImage: icon) }
+            } else {
+                Label(name, systemImage: "globe")
+            }
         }
     }
 }
@@ -173,6 +183,10 @@ struct ClearHistorySheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Clear History") {
                     facets.history.clear(since: range.start)
+                    // With all of the history gone, so are the icons kept for it.
+                    if range == .all {
+                        facets.favicons.removeAll()
+                    }
                     dismiss()
                 }
                     .keyboardShortcut(.defaultAction)

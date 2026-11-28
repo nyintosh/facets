@@ -49,6 +49,7 @@ struct ChromiumPane: NSViewRepresentable {
                 view?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": "document.title"]) { _, result in
                     let reply = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any]
                     facets.titleChanged((reply?["result"] as? [String: Any])?["value"] as? String ?? "")
+                    facets.findIcon(in: id)
                 }
             }
         }
