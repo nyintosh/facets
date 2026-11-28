@@ -41,3 +41,7 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 - Mobile Safari opens each page the app sends to a simulator as it would a link from another app. Right after a first boot it takes a while longer than the boot to accept a URL, so the first one is retried.
 - Not sandboxed: the app runs `xcrun simctl`.
 - Minimum macOS is 26.0. Don't add `#available` branches.
+
+## Web Inspector without its window
+
+WebKit gives apps no public inspector protocol. Its private inspector object (`_inspector` on a `WKWebView`, with `developerExtrasEnabled` set) can `connect` without showing a window, and its `inspectorWebView` then runs the Web Inspector frontend, where `WI.assumingMainTarget()` exposes every protocol agent. Wrapping `InspectorBackend.dispatch` there forwards the raw protocol messages to the app. Checked on macOS 27.2 for DOM, matched styles, evaluate, network events and a debugger pause and resume. It is private API and can change with any macOS release.
