@@ -245,6 +245,23 @@ final class Facets {
         }
     }
 
+    /// Clears the open site's data on every device, as Chrome DevTools' Clear Site Data does: its cookies, storage,
+    /// IndexedDB and caches, and nothing of other sites.
+    func clearSiteData(then done: @escaping () -> Void) {
+        guard let host = url?.host(), let scheme = url?.scheme, let origin = url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }).map({ "\(scheme)://\(host)\($0.port.map { ":\($0)" } ?? "")" }) else { return }
+        for pane in chromiumViews.keys {
+            inspector(pane, send: "Storage.clearDataForOrigin", params: ["origin": origin, "storageTypes": "all"]) { _ in }
+        }
+        Task {
+            // WebKit keeps a site's data under its registrable domain, as "example.com" for "www.example.com".
+            let store = WKWebsiteDataStore.default()
+            let records = await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+            let site = records.filter { host == $0.displayName || host.hasSuffix("." + $0.displayName) }
+            await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: site)
+            done()
+        }
+    }
+
     func goBack() {
         clearNetworkLogs()
         webViews.values.forEach { $0.goBack() }

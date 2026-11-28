@@ -72,6 +72,13 @@ struct ApplicationView: View {
                     .disabled(facets.url == nil)
                     .popover(isPresented: $adding, arrowEdge: .top) { addition }
                     Spacer()
+                    Button("Clear Site Data", systemImage: "eraser") {
+                        facets.clearSiteData {
+                            facets.notice = "Cleared \(facets.url?.host() ?? "the site")’s data on every device."
+                        }
+                    }
+                    .help("Clear Site Data: this site’s cookies, storage and caches on every device")
+                    .disabled(facets.url == nil)
                     Button("Remove All", systemImage: "trash", action: removeAll)
                         .help("Remove All \(title)")
                         .disabled(section == .cookies ? cookies.isEmpty : items.isEmpty)
