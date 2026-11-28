@@ -127,6 +127,8 @@ final class Facets {
     /// Chromium panes whose DOM, CSS and Overlay domains are on, and each pane's style sheets by id, for naming where
     /// a rule is written.
     @ObservationIgnored var inspectedDocuments: Set<Pane.ID> = []
+    /// Counts each pane's pages, so a document asked for from one page isn't taken for the next page's.
+    @ObservationIgnored private var pageCounts: [Pane.ID: Int] = [:]
     @ObservationIgnored var styleSheets: [Pane.ID: [String: String]] = [:]
 
     /// The pane browsers, for the toolbar's back, forward and reload.
@@ -346,6 +348,9 @@ final class Facets {
     func pageCommitted(_ pane: Pane.ID) {
         scripts[pane] = nil
         pauses[pane] = nil
+        // The Elements tab asks for the new page's document when it next shows this pane.
+        pageCounts[pane, default: 0] += 1
+        domTrees[pane] = nil
         if !styleChanges.isEmpty {
             applyStyleChanges(to: pane)
         }
@@ -361,6 +366,7 @@ final class Facets {
         pauses[pane] = nil
         debuggedPanes.remove(pane)
         breakpointIDs[pane] = nil
+        pageCounts[pane] = nil
     }
 
     /// Runs JavaScript in a pane's page, in either engine, and gives what it returned (text, a number or a truth value).
@@ -415,8 +421,9 @@ final class Facets {
                 inspector(pane, send: "\(domain).enable") { _ in }
             }
         }
+        let page = pageCounts[pane]
         inspector(pane, send: "DOM.getDocument") { [weak self] result in
-            if let root = result?["root"] as? [String: Any] {
+            if let root = result?["root"] as? [String: Any], self?.pageCounts[pane] == page {
                 self?.domTrees[pane] = DOMTree(document: root)
             }
         }

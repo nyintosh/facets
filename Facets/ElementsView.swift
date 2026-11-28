@@ -42,9 +42,10 @@ struct ElementsView: View {
             StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, filter: filter)
                 .frame(width: Self.stylesWidth)
         }
-        // The document is asked for when the tab shows it, and again after the page loads another.
-        .task(id: "\(pane.id) \(tree == nil)") {
-            if tree == nil {
+        // The document is asked for when the tab shows it, and again after the page loads another, once that page
+        // has loaded: asked for sooner, the document comes back still empty.
+        .task(id: "\(pane.id) \(tree == nil) \(facets.loadProgress[pane.id] == nil)") {
+            if tree == nil, facets.loadProgress[pane.id] == nil {
                 expanded = []
                 selection = nil
                 facets.loadDocument(pane.id)
