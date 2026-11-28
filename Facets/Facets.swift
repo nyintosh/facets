@@ -313,6 +313,9 @@ final class Facets {
         }
     }
 
+    /// How long a resumed device must run on before the tools leave it for one still stopped.
+    private static let resumeSettle: Duration = .milliseconds(300)
+
     /// An inspector protocol event from a pane's page, in either engine.
     func inspectorEvent(_ method: String, _ params: [String: Any], from pane: Pane.ID) {
         if method.hasPrefix("Network.") {
@@ -333,6 +336,14 @@ final class Facets {
             }
         } else if method == "Debugger.resumed" {
             pauses[pane] = nil
+            // The tools go on to a device that's still stopped, the first in the window. A step resumes and stops
+            // again at once, so they wait a moment to see that this device really runs on.
+            Task {
+                try? await Task.sleep(for: Self.resumeSettle)
+                if pauses[pane] == nil, toolsDevice == pane, let stopped = panes.first(where: { pauses[$0.id] != nil }) {
+                    showTools(.sources, for: stopped.id)
+                }
+            }
         } else if method == "ScriptProfiler.trackingComplete" {
             profileReplies.removeValue(forKey: pane)?(CPUProfile(webKit: params, leavingOut: PageTimeline.frameCounterName))
         } else if method == "Timeline.eventRecorded", profiling.contains(pane), let record = params["record"] as? [String: Any] {
