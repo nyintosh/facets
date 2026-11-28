@@ -15,12 +15,16 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     private var nextID = firstID
     /// What waits for the frontend: a page load that should be recorded from its first request.
     private var whenConnected: [() -> Void] = []
+    /// Keeps the frontend running; see `stayAwake`.
+    private var awake: Timer?
 
     private static let channel = "facetsInspector"
     /// Ids from here up are this app's commands; the frontend's own count up from 1 and never reach it.
     private static let firstID = 1_000_000_000
     /// How long a page load waits for the frontend before going ahead unrecorded.
     private static let connectTimeout: TimeInterval = 4
+    /// How often the frontend is called to keep it running.
+    private static let wakeInterval: TimeInterval = 0.5
 
     /// In the frontend page: every message from the page being inspected passes through `InspectorBackend.dispatch`.
     /// Events are copied to the app; replies to the app's own commands go to the app only, since the frontend never
@@ -126,6 +130,7 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
             self?.frontend = page
             self?.flush()
             self?.connected()
+            self?.stayAwake()
         }
     }
 
@@ -138,8 +143,21 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
         }
     }
 
+    /// Keeps the frontend's page running. WebKit suspends a page nothing shows, as this one never is, and what the
+    /// inspected page sends doesn't wake it; only a call into it does. Asleep, it shows nothing new in the tools, and
+    /// worse, it never sets up the next page a pane navigates to, which WebKit holds until it has, so the pane stays
+    /// on its old page for ever. A call that does nothing, at a steady pace, keeps it up.
+    private func stayAwake() {
+        awake = Timer.scheduledTimer(withTimeInterval: Self.wakeInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.frontend?.evaluateJavaScript("0")
+            }
+        }
+    }
+
     /// The pane is going away.
     func close() {
+        awake?.invalidate()
         frontend?.configuration.userContentController.removeScriptMessageHandler(forName: Self.channel)
         inspector?.perform(Selector(("close")))
     }

@@ -45,3 +45,5 @@ How the parts fit, and the facts that are easy to get wrong. The README covers w
 ## Web Inspector without its window
 
 WebKit gives apps no public inspector protocol. Its private inspector object (`_inspector` on a `WKWebView`, with `developerExtrasEnabled` set) can `connect` without showing a window, and its `inspectorWebView` then runs the Web Inspector frontend, where `WI.assumingMainTarget()` exposes every protocol agent. Wrapping `InspectorBackend.dispatch` there forwards the raw protocol messages to the app. Checked on macOS 27.2 for DOM, matched styles, evaluate, network events and a debugger pause and resume. It is private API and can change with any macOS release.
+
+Two things to know about the hidden frontend. With an inspector connected, WebKit holds each page a view navigates to until the frontend has set it up. And WebKit suspends the frontend's page, since nothing shows it; messages from the inspected page don't wake it, only a call into it does. So `WebKitInspector` calls into it at a steady pace while connected; without that, a pane's second site never loads.
