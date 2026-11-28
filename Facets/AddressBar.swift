@@ -6,10 +6,10 @@ enum AddressField {
     static let showsFullAddressKey = "showsFullAddress"
 }
 
-/// The toolbar's address field: it shows the site, centred, until it's clicked or ⌘L, then the full
-/// address, all selected. Return opens it, Esc puts the address back. While pages load, a thin line along the field's
-/// bottom edge shows the slowest pane's progress, and its button stops them; otherwise the button
-/// reloads every pane. Beside it, Close Page closes the site and the panes show their blueprints again.
+/// The toolbar's address field: it shows the site, centred, until it's clicked or ⌘L, then the full address, all
+/// selected; when editing ends, the site slides back to the centre, as in Safari. Return opens it, Esc puts the
+/// address back. While pages load, a thin line along the field's bottom edge shows the slowest pane's progress, and its
+/// button stops them; otherwise the button reloads every pane. Beside it, Close Page closes the site and the panes show their blueprints again.
 struct AddressBar: View {
     @Environment(Facets.self) private var facets
     @AppStorage(AddressField.showsFullAddressKey) private var showsFullAddress = false
@@ -36,6 +36,8 @@ struct AddressBar: View {
     private static let sideRoom: CGFloat = 50
     /// While typing, the buttons are hidden and the text starts just after the magnifier.
     private static let editingSideRoom: CGFloat = 28
+    /// The site sliding back to the centre when editing ends, timed from Safari's.
+    private static let recentre = Animation.smooth(duration: 0.35)
     // The progress line: its thickness and its inset from the field's sides and bottom.
     private static let progressHeight: CGFloat = 3
     private static let progressInset: CGFloat = 9
@@ -43,7 +45,20 @@ struct AddressBar: View {
 
     var body: some View {
         ZStack {
-            AddressTextField(text: $text, fullAddress: facets.url?.absoluteString ?? "", centered: !editing, focusRequests: facets.addressRequests) { editing in
+            // At rest the field is clear and this shows the site in its place, because a text field's alignment
+            // can't animate. Editing starts at once; when it ends, the site fades in where the typed text was and
+            // slides back to the centre.
+            Text(facets.url == nil ? AddressTextField.placeholder : (showsFullAddress ? facets.url?.absoluteString : facets.siteName) ?? "")
+                .foregroundStyle(facets.url == nil ? .tertiary : .primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: editing ? .leading : .center)
+                .padding(.horizontal, (editing ? Self.editingSideRoom : Self.sideRoom) + AddressTextField.textInset)
+                .opacity(editing ? 0 : 1)
+                .animation(editing ? nil : Self.recentre, value: editing)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            AddressTextField(text: $text, fullAddress: facets.url?.absoluteString ?? "", shown: editing, focusRequests: facets.addressRequests) { editing in
                 self.editing = editing
                 showAddress(editing: editing)
             } submit: {
@@ -82,7 +97,7 @@ struct AddressBar: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .padding(.horizontal, 10)
-            .animation(Motion.quick, value: editing)
+            .animation(editing ? nil : Motion.quick, value: editing)
             .animation(Motion.quick, value: facets.url == nil)
             .animation(Motion.quick, value: loading)
         }
@@ -152,10 +167,15 @@ struct AddressBar: View {
 
 /// An AppKit text field, because SwiftUI's can't select its whole text when it's clicked.
 private struct AddressTextField: NSViewRepresentable {
+    static let placeholder = "Search or enter website name"
+    /// How far the field's text sits in from its edge.
+    static let textInset: CGFloat = 2
+
     @Binding var text: String
     /// What the field holds while it's being edited.
     let fullAddress: String
-    let centered: Bool
+    /// Clear at rest, so the site under it shows; it still takes the click that starts editing.
+    let shown: Bool
     /// File › Open Location requests; each new one focuses the field.
     let focusRequests: Int
     let editingChanged: (Bool) -> Void
@@ -167,10 +187,8 @@ private struct AddressTextField: NSViewRepresentable {
         var focused: (() -> Void)?
 
         override func becomeFirstResponder() -> Bool {
-            // The full address goes in first, left-aligned, so the selection below covers all of it; an editing field
-            // keeps the alignment it started with.
+            // The full address goes in first, so the selection below covers all of it.
             stringValue = fullAddress
-            alignment = .left
             guard super.becomeFirstResponder() else { return false }
             focused?()
             // After the click has placed the cursor, the whole address is selected, ready to type over.
@@ -223,7 +241,8 @@ private struct AddressTextField: NSViewRepresentable {
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
         field.font = .systemFont(ofSize: 13)
-        field.placeholderString = "Search or enter website name"
+        field.placeholderString = Self.placeholder
+        field.alphaValue = 0
         field.delegate = context.coordinator
         field.focused = { [weak coordinator = context.coordinator] in coordinator?.parent.editingChanged(true) }
         return field
@@ -235,7 +254,7 @@ private struct AddressTextField: NSViewRepresentable {
         if field.stringValue != text {
             field.stringValue = text
         }
-        field.alignment = centered ? .center : .left
+        field.alphaValue = shown ? 1 : 0
         if focusRequests != context.coordinator.focusRequests {
             context.coordinator.focusRequests = focusRequests
             field.window?.makeFirstResponder(field)
