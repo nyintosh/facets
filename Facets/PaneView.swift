@@ -215,7 +215,7 @@ struct PaneView: View {
         Group {
             if errors > 0 {
                 Button {
-                    withAnimation(Motion.layout) { facets.showConsole(for: pane.id) }
+                    withAnimation(Motion.layout) { facets.showTools(.console, for: pane.id) }
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "xmark.octagon.fill")

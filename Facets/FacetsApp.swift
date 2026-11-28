@@ -76,8 +76,13 @@ struct FacetsCommands: Commands {
             Toggle("Zoom to Fit", isOn: $facets.zoomToFit)
                 .keyboardShortcut("9")
             Toggle("Sync Scrolling", isOn: $facets.syncScrolling)
-            Button(facets.showsConsole ? "Hide Console" : "Show Console") {
-                withAnimation(Motion.layout) { facets.showsConsole.toggle() }
+            // Safari's shortcuts for its Web Inspector and its console.
+            Button(facets.showsTools ? "Hide Developer Tools" : "Show Developer Tools") {
+                withAnimation(Motion.layout) { facets.showsTools.toggle() }
+            }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+            Button("Show Console") {
+                withAnimation(Motion.layout) { facets.showTools(.console, for: facets.toolsDevice) }
             }
                 .keyboardShortcut("c", modifiers: [.command, .option])
             Button("Arrange Panes") { facets.arrangeRequests += 1 }

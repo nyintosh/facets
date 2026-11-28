@@ -23,6 +23,13 @@ struct Pane: Identifiable, Codable, Hashable {
     }
 }
 
+/// The developer tools' tabs.
+enum ToolTab: String, CaseIterable, Identifiable {
+    case console = "Console"
+
+    var id: Self { self }
+}
+
 /// The window's state: the site every pane shows, the panes, and how they're shown. The panes come back on the next
 /// launch, and the site too when Settings says Facets opens with the last page.
 @Observable
@@ -40,9 +47,10 @@ final class Facets {
     var zoomToFit: Bool { didSet { save() } }
     /// Scrolling one pane scrolls the others to the same point of the page.
     var syncScrolling: Bool { didSet { save() } }
-    /// The console docked under the panes, and the device it shows (every device when nil).
-    var showsConsole: Bool { didSet { save() } }
-    var consoleDevice: Pane.ID?
+    /// The developer tools docked under the panes, the tab they're on, and the device they show (every device when nil).
+    var showsTools: Bool { didSet { save() } }
+    var toolsTab = ToolTab.console
+    var toolsDevice: Pane.ID?
     /// The simulators opened from panes, which follow the page the panes show.
     var simulators: Set<String> = []
     /// The pages this window has shown, for the History menu and window.
@@ -75,7 +83,7 @@ final class Facets {
         var panes: [Pane]
         var zoomToFit: Bool
         var syncScrolling: Bool?
-        var showsConsole: Bool?
+        var showsTools: Bool?
     }
 
     private static let storageKey = "facets"
@@ -85,14 +93,14 @@ final class Facets {
         url = StartPage.current == .lastPage ? saved?.url : nil
         zoomToFit = saved?.zoomToFit ?? true
         syncScrolling = saved?.syncScrolling ?? false
-        showsConsole = saved?.showsConsole ?? false
+        showsTools = saved?.showsTools ?? false
         // Saved panes whose device or browser is no longer offered are dropped; with none left, the defaults open.
         let panes = saved?.panes.filter { Device.named($0.device)?.platform.browsers.contains($0.browser) == true } ?? []
         self.panes = panes.isEmpty ? DeviceDefaults.devices.compactMap(Self.pane) : panes
     }
 
     private func save() {
-        let saved = Saved(url: url, panes: panes, zoomToFit: zoomToFit, syncScrolling: syncScrolling, showsConsole: showsConsole)
+        let saved = Saved(url: url, panes: panes, zoomToFit: zoomToFit, syncScrolling: syncScrolling, showsTools: showsTools)
         UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: Self.storageKey)
     }
 
@@ -207,10 +215,11 @@ final class Facets {
         }
     }
 
-    /// Opens the console on one device, from the error badge on its bar.
-    func showConsole(for pane: Pane.ID) {
-        consoleDevice = pane
-        showsConsole = true
+    /// Opens the developer tools on a tab, for one device (from its bar) or every device.
+    func showTools(_ tab: ToolTab, for pane: Pane.ID?) {
+        toolsTab = tab
+        toolsDevice = pane
+        showsTools = true
     }
 
     func log(_ entry: ConsoleEntry, in pane: Pane.ID) {

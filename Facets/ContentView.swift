@@ -97,8 +97,8 @@ struct ContentView: View {
             .animation(Motion.quick, value: facets.panes.isEmpty)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if facets.showsConsole {
-                ConsoleDock()
+            if facets.showsTools {
+                ToolsDock()
                     .transition(Motion.rise)
             }
         }
@@ -141,10 +141,10 @@ struct ContentView: View {
                     Label("Sync Scrolling", systemImage: "arrow.up.and.down.text.horizontal")
                 }
                 .help("Sync Scrolling")
-                Toggle(isOn: $facets.showsConsole.animation(Motion.layout)) {
-                    Label("Console", systemImage: "terminal")
+                Toggle(isOn: $facets.showsTools.animation(Motion.layout)) {
+                    Label("Developer Tools", systemImage: "terminal")
                 }
-                .help(facets.showsConsole ? "Hide Console" : "Show Console")
+                .help(facets.showsTools ? "Hide Developer Tools" : "Show Developer Tools")
             }
         }
         .onChange(of: facets.arrangeRequests) { arrange() }

@@ -66,7 +66,7 @@ struct ConsoleRow: View {
             }
         }
         .padding(.vertical, 3)
-        .padding(.horizontal, ConsoleDock.inset)
+        .padding(.horizontal, ToolsDock.inset)
         .background(tint)
     }
 
@@ -133,89 +133,7 @@ struct ConsolePrompt: View {
                     code = ""
                 }
         }
-        .padding(.horizontal, ConsoleDock.inset)
+        .padding(.horizontal, ToolsDock.inset)
         .padding(.vertical, 6)
-    }
-}
-
-/// The console docked under the panes: every device's lines in
-/// order, each tagged with its device, or one device's alone, with a prompt that runs JavaScript in what's shown.
-/// Its top edge drags to resize it.
-struct ConsoleDock: View {
-    @Environment(Facets.self) private var facets
-    @AppStorage("consoleHeight") private var height = 240.0
-    /// The height when the current resize began; the drag moves the edge from there.
-    @State private var heightAtDragStart: Double?
-
-    private static let heights = 120.0...720.0
-    /// The left and right inset every row of the console shares, so its icons and text line up.
-    static let inset: CGFloat = 10
-
-    var body: some View {
-        @Bindable var facets = facets
-        let shown = facets.consoleDevice.flatMap { id in facets.panes.first { $0.id == id } }
-        VStack(spacing: 0) {
-            Divider()
-            HStack {
-                Picker("Device", selection: $facets.consoleDevice) {
-                    Text("All Devices").tag(Pane.ID?.none)
-                    ForEach(facets.panes) { pane in
-                        Text(pane.device).tag(Optional(pane.id))
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                Spacer()
-                Button("Clear Console", systemImage: "trash") {
-                    if let shown {
-                        facets.consoles[shown.id] = nil
-                    } else {
-                        facets.consoles = [:]
-                    }
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Clear Console")
-            }
-            .padding(.horizontal, Self.inset)
-            .padding(.vertical, 6)
-            Divider()
-            ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device))
-            Divider()
-            ConsolePrompt(placeholder: shown.map { "Run JavaScript in \($0.device)" } ?? "Run JavaScript in every device") { code in
-                for pane in facets.panes where shown == nil || pane.id == shown?.id {
-                    facets.run(code, in: pane.id)
-                }
-            }
-        }
-        .frame(height: height)
-        .background(.background)
-        // The top edge drags to resize, over a band a little taller than the line.
-        .overlay(alignment: .top) {
-            Color.clear
-                .frame(height: 6)
-                .contentShape(.rect)
-                .pointerStyle(.rowResize)
-                .gesture(
-                    // Measured in the window: the edge moves with the drag, so its own coordinates would shift under it.
-                    DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { drag in
-                            let start = heightAtDragStart ?? height
-                            heightAtDragStart = start
-                            height = min(max(start - drag.translation.height, Self.heights.lowerBound), Self.heights.upperBound)
-                        }
-                        .onEnded { _ in heightAtDragStart = nil }
-                )
-        }
-    }
-
-    private func rows(for shown: Pane?) -> [(entry: ConsoleEntry, device: String?)] {
-        if let shown {
-            return (facets.consoles[shown.id] ?? []).map { ($0, nil) }
-        }
-        return facets.panes
-            .flatMap { pane in (facets.consoles[pane.id] ?? []).map { ($0, Optional(pane.device)) } }
-            .sorted { $0.entry.time < $1.entry.time }
     }
 }
