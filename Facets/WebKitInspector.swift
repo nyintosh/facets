@@ -26,22 +26,27 @@ final class WebKitInspector: NSObject, WKScriptMessageHandler {
     /// How often the frontend is called to keep it running.
     private static let wakeInterval: TimeInterval = 0.5
 
-    /// In the frontend page: every message from the page being inspected passes through `InspectorBackend.dispatch`.
-    /// Events are copied to the app; replies to the app's own commands go to the app only, since the frontend never
-    /// sent them.
+    /// In the frontend page: every message from the page being inspected arrives through `InspectorFrontendAPI`, which
+    /// puts it in a queue the frontend works through from timers. The messages are read as they arrive, before that
+    /// queue: WebKit slows a hidden page's timers, and a busy page's events would hold the app's replies up behind
+    /// them. Events are copied to the app; replies to the app's own commands go to the app only, since the frontend
+    /// never sent them.
     private static let hook = """
-    const forward = InspectorBackend.dispatch.bind(InspectorBackend);
     const post = message => webkit.messageHandlers.\(channel).postMessage(JSON.stringify(message));
-    InspectorBackend.dispatch = message => {
+    const isTheApps = message => {
         const outer = typeof message === 'string' ? JSON.parse(message) : message;
-        if (outer.id >= \(firstID)) return;
+        if (outer.id >= \(firstID)) return true;
         if (outer.method === 'Target.dispatchMessageFromTarget') {
             const inner = JSON.parse(outer.params.message);
-            if (inner.id >= \(firstID)) { post(inner); return; }
+            if (inner.id >= \(firstID)) { post(inner); return true; }
             if (inner.method) post(inner);
         }
-        return forward(message);
+        return false;
     };
+    for (const arrival of ['dispatchMessage', 'dispatchMessageAsync']) {
+        const forward = InspectorFrontendAPI[arrival].bind(InspectorFrontendAPI);
+        InspectorFrontendAPI[arrival] = message => { if (!isTheApps(message)) forward(message); };
+    }
     """
 
     private static let send = """
