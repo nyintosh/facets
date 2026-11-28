@@ -343,10 +343,6 @@ final class Facets {
             inspector(pane, send: "DOM.pushNodesByBackendIdsToFrontend", params: ["backendNodeIds": [node]]) { [weak self] result in
                 self?.picked[pane] = ((result?["nodeIds"] as? [Any])?.first as? NSNumber)?.intValue
             }
-        } else if method == "DOM.inspect", let node = (params["nodeId"] as? NSNumber)?.intValue {
-            // WebKit sends the nodes down to the clicked element first, then names it.
-            pick(false, in: pane)
-            picked[pane] = node
         } else if method == "DOM.documentUpdated" {
             domTrees[pane] = nil
         } else if method.hasPrefix("DOM.") {
@@ -586,8 +582,40 @@ final class Facets {
         }
         if chromiumViews[pane] != nil {
             inspector(pane, send: "Overlay.setInspectMode", params: ["mode": on ? "searchForNode" : "none", "highlightConfig": Self.highlightColors]) { _ in }
+        } else if on {
+            // WebKit's own inspect mode opens Web Inspector's window at the click, so a script watches the pointer
+            // instead; the mouse stays a mouse meanwhile.
+            webViews[pane]?.evaluateJavaScript(PaneScript.touch(false))
+            watchPick(in: pane)
         } else {
-            inspector(pane, send: "DOM.setInspectModeEnabled", params: ["enabled": on, "highlightConfig": Self.highlightColors]) { _ in }
+            webViews[pane]?.evaluateJavaScript(PaneScript.stopPicking, in: nil, in: Self.pickWorld)
+            webViews[pane]?.evaluateJavaScript(PaneScript.touch(panes.first { $0.id == pane }?.usesTouch == true))
+            highlight(nil, in: pane)
+        }
+    }
+
+    /// The script world a WebKit page's element picker runs in, apart from the page.
+    private static let pickWorld = WKContentWorld.world(name: "facetsPick")
+
+    /// Waits for the next element the pointer reaches on a WebKit page, which is highlighted, or the one clicked,
+    /// which is picked: found in the document by its path, so the nodes down to it arrive first.
+    private func watchPick(in pane: Pane.ID) {
+        webViews[pane]?.callAsyncJavaScript(PaneScript.pick, arguments: [:], in: nil, in: Self.pickWorld) { [weak self] result in
+            guard let self, picking.contains(pane) else { return }
+            guard let step = (try? result.get()) as? [String: Any], let selector = step["selector"] as? String else {
+                picking.remove(pane)
+                return
+            }
+            guard step["picked"] as? Bool == true else {
+                inspector(pane, send: "DOM.highlightSelector", params: ["selectorString": selector, "highlightConfig": Self.highlightColors]) { _ in }
+                watchPick(in: pane)
+                return
+            }
+            pick(false, in: pane)
+            guard let document = domTrees[pane]?.root else { return }
+            inspector(pane, send: "DOM.querySelector", params: ["nodeId": document, "selector": selector]) { [weak self] result in
+                self?.picked[pane] = (result?["nodeId"] as? NSNumber)?.intValue
+            }
         }
     }
 

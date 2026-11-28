@@ -136,6 +136,48 @@ enum PaneScript {
         """#
     }
 
+    /// Picks an element on a WebKit page by pointing and clicking, in a script world of its own. Each call waits for
+    /// the pointer to reach another element or for a click, and returns that element as a path of tags from the root,
+    /// each with its place among its siblings, with whether it was clicked. The click never reaches the page.
+    static let pick = """
+    const pick = window.facetsPick ??= (() => {
+      const pick = { under: null, news: null, resolve: null, stop: new AbortController() };
+      pick.tell = () => {
+        if (!pick.news || !pick.resolve) return;
+        pick.resolve(pick.news);
+        pick.news = pick.resolve = null;
+      };
+      const path = element => {
+        const steps = [];
+        for (let at = element; at.parentElement; at = at.parentElement) {
+          steps.unshift(at.localName + ':nth-child(' + (Array.prototype.indexOf.call(at.parentElement.children, at) + 1) + ')');
+        }
+        return ['html', ...steps].join(' > ');
+      };
+      const listen = (types, handle) => {
+        for (const type of types) window.addEventListener(type, handle, { capture: true, signal: pick.stop.signal });
+      };
+      const swallow = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+      listen(['mousemove'], event => {
+        if (event.target === pick.under || pick.news?.picked) return;
+        pick.under = event.target;
+        pick.news = { selector: path(event.target), picked: false };
+        pick.tell();
+      });
+      listen(['mousedown', 'mouseup', 'pointerdown', 'pointerup'], swallow);
+      listen(['click'], event => {
+        swallow(event);
+        pick.news = { selector: path(event.target), picked: true };
+        pick.tell();
+      });
+      return pick;
+    })();
+    return new Promise(resolve => { pick.resolve = resolve; pick.tell(); });
+    """
+
+    /// Ends `pick`: its listeners go and a call still waiting returns nothing.
+    static let stopPicking = "window.facetsPick?.stop.abort(); window.facetsPick?.resolve?.(null); delete window.facetsPick;"
+
     /// Moves the page to a share of how far it can scroll, from 0 to 1.
     static func scroll(to ratio: Double) -> String {
         "window.__facetsScrollTo?.(\(ratio))"
