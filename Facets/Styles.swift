@@ -68,6 +68,18 @@ struct StyleRule: Identifiable, Equatable {
     /// Where the rule is written: a style sheet's file name, or "user agent" for the browser's own.
     var source: String
     var properties: [Property]
+    /// The rule matches an ancestor, and reaches the element only through the properties that inherit.
+    var inherited = false
+
+    /// The properties an element takes from its ancestors when it sets none of its own; custom properties do too.
+    private static let inheriting: Set<String> = [
+        "border-collapse", "border-spacing", "caption-side", "color", "cursor", "direction", "empty-cells", "font", "font-family",
+        "font-feature-settings", "font-kerning", "font-size", "font-stretch", "font-style", "font-variant", "font-variant-numeric",
+        "font-weight", "hyphens", "letter-spacing", "line-height", "list-style", "list-style-image", "list-style-position",
+        "list-style-type", "orphans", "overflow-wrap", "pointer-events", "quotes", "tab-size", "text-align", "text-align-last",
+        "text-indent", "text-rendering", "text-shadow", "text-transform", "visibility", "white-space", "widows", "word-break",
+        "word-spacing", "writing-mode", "-webkit-font-smoothing", "-webkit-text-size-adjust",
+    ]
 
     /// The rules for an element, the one that wins first: its style attribute, then the matched rules from the most
     /// specific to the least. Built from the results of the inspector protocol's `CSS.getInlineStylesForNode` and
@@ -89,6 +101,18 @@ struct StyleRule: Identifiable, Equatable {
             let source = rule["origin"] as? String == "user-agent" ? "user agent" : address.split(separator: "/").last.map(String.init) ?? ""
             rules.append(StyleRule(id: rules.count + 1, selector: selector, source: source, properties: properties(of: style)))
         }
+        // Then what comes down from each ancestor, the nearest first: only its authors' rules, and of those only the
+        // properties that inherit.
+        for ancestor in matched?["inherited"] as? [[String: Any]] ?? [] {
+            for match in (ancestor["matchedCSSRules"] as? [[String: Any]] ?? []).reversed() {
+                guard let rule = match["rule"] as? [String: Any], rule["origin"] as? String != "user-agent", let style = rule["style"] as? [String: Any] else { continue }
+                let passed = properties(of: style).filter { inheriting.contains($0.name) || $0.name.hasPrefix("--") }
+                guard !passed.isEmpty else { continue }
+                let selector = (rule["selectorList"] as? [String: Any])?["text"] as? String ?? ""
+                let address = rule["sourceURL"] as? String ?? (rule["styleSheetId"] as? String).flatMap(sheet) ?? ""
+                rules.append(StyleRule(id: rules.count + 1, selector: selector, source: address.split(separator: "/").last.map(String.init) ?? "", properties: passed, inherited: true))
+            }
+        }
         return rules
     }
 
@@ -109,5 +133,49 @@ struct StyleRule: Identifiable, Equatable {
             let priority = property["priority"] as? String == "important" || property["important"] as? Bool == true
             return Property(name: name, value: property["value"] as? String ?? "", important: priority)
         }
+    }
+}
+
+/// An element's box, from its computed styles: its content's size and the widths of its padding, border and margin.
+struct BoxModel: Equatable {
+    /// The four sides of one layer, in points.
+    struct Sides: Equatable {
+        var top = 0.0, right = 0.0, bottom = 0.0, left = 0.0
+    }
+
+    var width: Double?
+    var height: Double?
+    var padding = Sides()
+    var border = Sides()
+    var margin = Sides()
+
+    /// Nil for an element with no box of its own, such as one that isn't displayed.
+    init?(computed: [StyleRule.Property]) {
+        let values = Dictionary(computed.map { ($0.name, $0.value) }) { first, _ in first }
+        guard let display = values["display"], display != "none", display != "contents" else { return nil }
+        func points(_ name: String) -> Double? {
+            guard let value = values[name], value.hasSuffix("px") else { return nil }
+            return Double(value.dropLast(2))
+        }
+        func sides(_ prefix: String, _ suffix: String = "") -> Sides {
+            Sides(top: points("\(prefix)-top\(suffix)") ?? 0, right: points("\(prefix)-right\(suffix)") ?? 0, bottom: points("\(prefix)-bottom\(suffix)") ?? 0, left: points("\(prefix)-left\(suffix)") ?? 0)
+        }
+        // An inline element's width and height compute to "auto".
+        width = points("width")
+        height = points("height")
+        padding = sides("padding")
+        border = sides("border", "-width")
+        margin = sides("margin")
+        // The computed width includes padding and border when the box is sized by its border.
+        if values["box-sizing"] == "border-box" {
+            width = width.map { $0 - padding.left - padding.right - border.left - border.right }
+            height = height.map { $0 - padding.top - padding.bottom - border.top - border.bottom }
+        }
+    }
+
+    /// A length as the diagram shows it: whole where it is, otherwise to two places; a dash for none.
+    static func text(_ value: Double?) -> String {
+        guard let value else { return "auto" }
+        return value == 0 ? "–" : value == value.rounded() ? "\(Int(value))" : value.formatted(.number.precision(.fractionLength(0...2)))
     }
 }

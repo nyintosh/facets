@@ -55,6 +55,26 @@ struct DOMTreeCheck {
         check(rules[1].properties.map(\.name) == ["padding"] && rules[2].properties.map(\.name) == ["margin", "color"], "a shorthand's parts are left out")
         check(rules[2].properties[1].important && rules[3].properties.map(\.name) == ["display"], "important is kept; the browser's own rules show all they have")
         check(StyleRule.computed(["computedStyle": [["name": "width", "value": "10px"], ["name": "color", "value": "red"]]]).map(\.name) == ["color", "width"], "computed styles are listed by name")
+        // Inherited rules: only authors' rules, only the properties that inherit, the nearest ancestor first.
+        let withAncestors: [String: Any] = ["matchedCSSRules": [], "inherited": [
+            ["matchedCSSRules": [
+                ["rule": ["origin": "user-agent", "selectorList": ["text": "div"], "style": ["cssProperties": [["name": "color", "value": "black"]]]]],
+                ["rule": ["origin": "regular", "selectorList": ["text": ".card"], "style": ["cssProperties": [["name": "color", "value": "navy", "text": "color: navy;"], ["name": "padding", "value": "8px", "text": "padding: 8px;"], ["name": "--gap", "value": "4px", "text": "--gap: 4px;"]]]]],
+            ]],
+            ["matchedCSSRules": [["rule": ["origin": "regular", "selectorList": ["text": "body"], "style": ["cssProperties": [["name": "margin", "value": "0", "text": "margin: 0;"]]]]]]],
+            ["matchedCSSRules": [["rule": ["origin": "regular", "selectorList": ["text": "html"], "style": ["cssProperties": [["name": "font-family", "value": "system-ui", "text": "font-family: system-ui;"]]]]]]],
+        ]]
+        let inherited = StyleRule.rules(inline: nil, matched: withAncestors) { _ in nil }
+        check(inherited.map(\.selector) == [".card", "html"] && inherited.allSatisfy(\.inherited), "ancestors' rules with something to pass on, nearest first")
+        check(inherited[0].properties.map(\.name) == ["color", "--gap"], "only what inherits comes down: not padding")
+
+        // The box model, from computed styles.
+        let box = BoxModel(computed: [("display", "block"), ("box-sizing", "border-box"), ("width", "300px"), ("height", "120.5px"), ("padding-top", "10px"), ("padding-right", "20px"), ("padding-bottom", "10px"), ("padding-left", "20px"), ("border-top-width", "1px"), ("border-right-width", "1px"), ("border-bottom-width", "1px"), ("border-left-width", "1px"), ("margin-top", "0px"), ("margin-left", "auto")].map { StyleRule.Property(name: $0.0, value: $0.1) })
+        check(box?.width == 258 && box?.height == 98.5, "the content's size, without padding and border when the box is sized by its border")
+        check(box?.padding == .init(top: 10, right: 20, bottom: 10, left: 20) && box?.border.top == 1 && box?.margin.left == 0, "each layer's sides; auto counts as none")
+        check(BoxModel(computed: [StyleRule.Property(name: "display", value: "none")]) == nil, "an element that isn't displayed has no box")
+        check(BoxModel.text(258) == "258" && BoxModel.text(98.5) == "98.5" && BoxModel.text(0) == "–" && BoxModel.text(nil) == "auto", "lengths read plainly")
+
         // Changes made in the Elements tab.
         let changes = [
             StyleChange(selector: ".lead", name: " Color ", value: "blue !important;"),

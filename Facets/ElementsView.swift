@@ -9,6 +9,8 @@ struct ElementsView: View {
 
     @State private var expanded: Set<Int> = []
     @State private var selection: Int?
+    /// The row to scroll to: an element just picked on the page.
+    @State private var revealed: Int?
 
     private static let indent: CGFloat = 14
     private static let rowHeight: CGFloat = 18
@@ -19,19 +21,43 @@ struct ElementsView: View {
     var body: some View {
         let tree = facets.domTrees[pane.id]
         HStack(spacing: 0) {
-            ScrollView([.vertical, .horizontal]) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(tree?.rows(expanded: expanded) ?? [], id: \.node.id) { row in
-                        self.row(row.node, depth: row.depth)
+            ScrollViewReader { scroller in
+                ScrollView([.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(tree?.rows(expanded: expanded) ?? [], id: \.node.id) { row in
+                            self.row(row.node, depth: row.depth)
+                                .id(row.node.id)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: revealed) {
+                    if let revealed {
+                        scroller.scrollTo(revealed, anchor: .center)
+                        self.revealed = nil
                     }
                 }
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onHover { inside in
                 if !inside {
                     facets.highlight(nil, in: pane.id)
                 }
+            }
+            // Pick an element by clicking it on the page.
+            .overlay(alignment: .topTrailing) {
+                let picking = facets.picking.contains(pane.id)
+                Button(picking ? "Stop Picking" : "Pick an Element on the Page", systemImage: "scope") {
+                    facets.pick(!picking, in: pane.id)
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(picking ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 26, height: 26)
+                .glassEffect(.regular, in: .circle)
+                .padding(8)
+                .help(picking ? "Stop Picking" : "Pick an Element on the Page")
+                .disabled(tree == nil)
             }
             .overlay {
                 if tree == nil {
@@ -52,8 +78,25 @@ struct ElementsView: View {
             }
         }
         .onChange(of: tree?.root) { openBody() }
+        // An element picked on the page is selected, with the elements above it opened to show it.
+        .onChange(of: facets.picked[pane.id]) {
+            guard let node = facets.picked[pane.id], let tree = facets.domTrees[pane.id] else { return }
+            var above = tree.nodes[node]?.parent
+            while let id = above {
+                expanded.insert(id)
+                above = tree.nodes[id]?.parent
+            }
+            selection = node
+            revealed = node
+            facets.picked[pane.id] = nil
+        }
         .onAppear { openBody() }
-        .onDisappear { facets.highlight(nil, in: pane.id) }
+        .onDisappear {
+            facets.highlight(nil, in: pane.id)
+            if facets.picking.contains(pane.id) {
+                facets.pick(false, in: pane.id)
+            }
+        }
     }
 
     /// A new document opens down to the body's children, like browsers' own tools.
@@ -186,12 +229,23 @@ private struct StylesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if showsComputed {
+                        if let box = BoxModel(computed: computed) {
+                            BoxModelView(box: box)
+                                .frame(maxWidth: .infinity)
+                        }
                         properties(computed)
                     } else {
                         if !facets.styleChanges.isEmpty {
                             changes
                         }
                         ForEach(rules) { rule in
+                            // A heading where the rules that only pass their values down begin.
+                            if rule.inherited, rule.id == rules.first(where: \.inherited)?.id {
+                                Text("Inherited")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 4)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(alignment: .firstTextBaseline) {
                                     Text(rule.selector)
@@ -203,8 +257,14 @@ private struct StylesView: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
-                                editable(rule)
-                                    .padding(.leading, 12)
+                                Group {
+                                    if rule.inherited {
+                                        properties(rule.properties)
+                                    } else {
+                                        editable(rule)
+                                    }
+                                }
+                                .padding(.leading, 12)
                             }
                         }
                     }
@@ -378,5 +438,50 @@ private struct StyleAddition: View {
                     text = ""
                 }
             }
+    }
+}
+
+/// An element's box as browsers draw it: the content's size in the middle, wrapped by its padding, border and
+/// margin, each with its four widths, in the colours of the highlight on the page.
+private struct BoxModelView: View {
+    let box: BoxModel
+
+    var body: some View {
+        layer("margin", box.margin, Color(red: 246 / 255, green: 178 / 255, blue: 107 / 255)) {
+            layer("border", box.border, Color(red: 255 / 255, green: 229 / 255, blue: 153 / 255)) {
+                layer("padding", box.padding, Color(red: 147 / 255, green: 196 / 255, blue: 125 / 255)) {
+                    Text("\(BoxModel.text(box.width)) × \(BoxModel.text(box.height))")
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color(red: 111 / 255, green: 168 / 255, blue: 220 / 255).opacity(0.55))
+                }
+            }
+        }
+        .font(.system(size: 10, design: .monospaced))
+        .monospacedDigit()
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func layer(_ name: String, _ sides: BoxModel.Sides, _ color: Color, @ViewBuilder inside: () -> some View) -> some View {
+        VStack(spacing: 2) {
+            Text(BoxModel.text(sides.top))
+            HStack(spacing: 6) {
+                Text(BoxModel.text(sides.left))
+                inside()
+                Text(BoxModel.text(sides.right))
+            }
+            Text(BoxModel.text(sides.bottom))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.4))
+        .overlay(alignment: .topLeading) {
+            Text(name)
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+                .padding(.top, 2)
+        }
     }
 }

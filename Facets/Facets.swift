@@ -125,6 +125,9 @@ final class Facets {
             }
         }
     }
+    /// Panes waiting for an element to be clicked on their page, and for each pane the element last picked that way.
+    var picking: Set<Pane.ID> = []
+    var picked: [Pane.ID: Int] = [:]
     /// Chromium panes whose DOM, CSS and Overlay domains are on, and each pane's style sheets by id, for naming where
     /// a rule is written.
     @ObservationIgnored var inspectedDocuments: Set<Pane.ID> = []
@@ -294,6 +297,17 @@ final class Facets {
             }
         } else if method == "Debugger.resumed" {
             pauses[pane] = nil
+        } else if method == "Overlay.inspectNodeRequested", let node = params["backendNodeId"] {
+            // Chromium names the clicked element by an id the document doesn't use; asking for its node sends the
+            // nodes on the way down to it.
+            pick(false, in: pane)
+            inspector(pane, send: "DOM.pushNodesByBackendIdsToFrontend", params: ["backendNodeIds": [node]]) { [weak self] result in
+                self?.picked[pane] = ((result?["nodeIds"] as? [Any])?.first as? NSNumber)?.intValue
+            }
+        } else if method == "DOM.inspect", let node = (params["nodeId"] as? NSNumber)?.intValue {
+            // WebKit sends the nodes down to the clicked element first, then names it.
+            pick(false, in: pane)
+            picked[pane] = node
         } else if method == "DOM.documentUpdated" {
             domTrees[pane] = nil
         } else if method.hasPrefix("DOM.") {
@@ -367,6 +381,8 @@ final class Facets {
         pauses[pane] = nil
         debuggedPanes.remove(pane)
         breakpointIDs[pane] = nil
+        picking.remove(pane)
+        picked[pane] = nil
         pageCounts[pane] = nil
     }
 
@@ -444,6 +460,21 @@ final class Facets {
             inspector(pane, send: "\(domain).highlightNode", params: ["nodeId": node, "highlightConfig": Self.highlightColors]) { _ in }
         } else {
             inspector(pane, send: "\(domain).hideHighlight") { _ in }
+        }
+    }
+
+    /// Starts or stops picking an element by clicking it on a pane's page: while on, the engine highlights what's
+    /// under the pointer and the click selects it instead of reaching the page.
+    func pick(_ on: Bool, in pane: Pane.ID) {
+        if on {
+            picking.insert(pane)
+        } else {
+            picking.remove(pane)
+        }
+        if chromiumViews[pane] != nil {
+            inspector(pane, send: "Overlay.setInspectMode", params: ["mode": on ? "searchForNode" : "none", "highlightConfig": Self.highlightColors]) { _ in }
+        } else {
+            inspector(pane, send: "DOM.setInspectModeEnabled", params: ["enabled": on, "highlightConfig": Self.highlightColors]) { _ in }
         }
     }
 
