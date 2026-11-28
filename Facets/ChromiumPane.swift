@@ -28,6 +28,9 @@ struct ChromiumPane: NSViewRepresentable {
         }
     }
 
+    /// How long a pane's size must hold still, as the window is resized, before Chromium redraws at the new zoom.
+    private static let resizeSettle: TimeInterval = 0.2
+
     func makeCoordinator() -> Coordinator { Coordinator(facets: facets, paneID: pane.id) }
 
     func makeNSView(context: Context) -> ChromiumView {
@@ -128,15 +131,20 @@ struct ChromiumPane: NSViewRepresentable {
         }
         // Turning, folding and zooming change only the screen; the page stays, like on a real device.
         if coordinator.screen != pane.screen || coordinator.zoom != zoom {
+            let screenChanged = coordinator.screen != pane.screen
+            let animated = context.transaction.animation != nil
             coordinator.screen = pane.screen
             coordinator.zoom = zoom
             coordinator.redraw?.cancel()
-            if context.transaction.animation != nil, let drawnZoom = coordinator.drawnZoom {
-                // While the pane animates, Chromium's last drawing scales with it (`drawnSize`): a new screen lays the
-                // page out at once at the zoom it has, and the new zoom is drawn once the pane is in place, sharp.
-                emulateScreen(of: device, zoom: drawnZoom, in: view, coordinator: coordinator)
+            if animated || !screenChanged, let drawnZoom = coordinator.drawnZoom {
+                // While the pane changes size, by an animation or as the window is resized, Chromium's last drawing
+                // scales with it (`drawnSize`), since Chromium can't redraw as fast as the frame moves. A new screen
+                // lays the page out at once at the zoom it has; the new zoom is drawn once the pane has settled, sharp.
+                if screenChanged {
+                    emulateScreen(of: device, zoom: drawnZoom, in: view, coordinator: coordinator)
+                }
                 coordinator.redraw = Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(Motion.layoutDuration))
+                    try? await Task.sleep(for: .seconds(animated ? Motion.layoutDuration : Self.resizeSettle))
                     guard !Task.isCancelled else { return }
                     emulateScreen(of: device, zoom: zoom, in: view, coordinator: coordinator)
                 }
