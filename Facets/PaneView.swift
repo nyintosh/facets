@@ -17,6 +17,8 @@ struct PaneView: View {
 
     @State private var openingSimulator = false
     @State private var simulatorFailure: String?
+    /// The screen just changed shape (turned, folded, another device): the page is hidden while its pane reshapes.
+    @State private var reshaping = false
 
     static let dragSpace = "panes"
 
@@ -32,8 +34,9 @@ struct PaneView: View {
     var body: some View {
         let screen = pane.screen
         VStack(spacing: Self.barSpacing) {
-            bar(screen: screen)
-                .frame(width: screen.width * zoom)
+            AnimatedWidth(width: screen.width * zoom) {
+                bar(screen: screen)
+            }
             page
                 .overlay {
                     if let loadError = facets.loadErrors[pane.id] {
@@ -61,6 +64,15 @@ struct PaneView: View {
                     .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .padding(-6)
             }
+        }
+        // A page lays out for its new screen at once, long before its pane has that shape, so it would show squeezed
+        // into the old one; it's hidden for the move and fades back in as the pane arrives.
+        .onChange(of: pane.screen) { reshaping = true }
+        .task(id: pane.screen) {
+            guard reshaping else { return }
+            try? await Task.sleep(for: .seconds(Motion.layoutDuration * 0.7))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.quick) { reshaping = false }
         }
         .onChange(of: pane.device) {
             pane.landscape = false
@@ -92,6 +104,8 @@ struct PaneView: View {
                         WebPane(pane: pane, url: facets.url, facets: facets)
                     }
                 }
+                .opacity(reshaping ? 0 : 1)
+                .background(.fill.quaternary)
                 .transition(.opacity)
             }
         }
@@ -120,6 +134,7 @@ struct PaneView: View {
                 Text(sizeText(pane.screen, withZoom: false))
                     .font(.system(size: 26, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .foregroundStyle(.secondary)
                 Text("\(pane.device) · \(pane.browser)")
                     .font(.system(size: 12))
@@ -177,6 +192,7 @@ struct PaneView: View {
             if let size {
                 Text(size)
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
                     .fixedSize()
@@ -390,6 +406,22 @@ struct PaneView: View {
     private func sizeText(_ screen: CGSize, withZoom: Bool) -> String {
         let size = "\(Int(screen.width)) × \(Int(screen.height))"
         return withZoom && zoom < 1 ? "\(size) (\(Int((zoom * 100).rounded()))%)" : size
+    }
+}
+
+/// Gives its content a width that animates frame by frame, so content that picks its layout by width (the bar's
+/// ladder of rows) picks again as it grows or shrinks, instead of jumping to its last layout while still the old width.
+private struct AnimatedWidth<Content: View>: View, Animatable {
+    var width: CGFloat
+    @ViewBuilder let content: Content
+
+    var animatableData: CGFloat {
+        get { width }
+        set { width = newValue }
+    }
+
+    var body: some View {
+        content.frame(width: width)
     }
 }
 

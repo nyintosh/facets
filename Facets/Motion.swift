@@ -22,11 +22,11 @@ enum Motion {
         reduced ? .opacity : .scale(scale: 0.96).combined(with: .opacity)
     }
 
-    /// How a pane enters and leaves while the others move. A new pane settles in once the others have mostly made room
+    /// How a pane enters and leaves while the others move. A new pane settles in once the others have made room
     /// for it; a removed one is gone before they move into its place, so no two ever show in one spot.
     static var pane: AnyTransition {
         .asymmetric(
-            insertion: settle.animation(reduced ? nil : .smooth(duration: 0.3).delay(layoutDuration * 0.55)),
+            insertion: settle.animation(reduced ? nil : .smooth(duration: 0.3).delay(layoutDuration * 0.75)),
             removal: settle.animation(reduced ? nil : .smooth(duration: 0.16))
         )
     }

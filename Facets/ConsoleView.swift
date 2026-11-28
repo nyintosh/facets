@@ -26,8 +26,11 @@ struct ConsoleList: View {
                     Text("No Messages")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
+                        // It fades in when the console empties, and is gone at once when a line arrives over it.
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
             }
+            .animation(Motion.quick, value: entries.isEmpty)
         }
     }
 }
