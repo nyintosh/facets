@@ -43,6 +43,7 @@ struct HistoryCheck {
         check(history.suggestions(for: " ").isEmpty, "no suggestions for no text")
         check(history.completion(for: "Sw") == "swift.org", "completes to the site")
         check(history.completion(for: "swift.org/d") == "swift.org/documentation", "completes the path once past the site")
+        check(history.completion(for: "swift.org") == nil, "the whole site typed isn't completed to a page under it")
         check(history.completion(for: "local") == "localhost:3000", "a local server completes with its port")
         check(history.completion(for: "doc") == nil, "no completion when the address doesn't start with the text")
         check(history.completion(for: "example.com") == nil, "nothing to complete when it's all typed")

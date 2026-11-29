@@ -100,6 +100,8 @@ final class History {
         let form = Self.typedForm(top.url)
         guard form.lowercased().hasPrefix(text.lowercased()), form.count > text.count else { return nil }
         let site = String(form.prefix { $0 != "/" })
+        // The whole site typed is what was meant; a page under it completes only once the text goes past it.
+        guard text.count != site.count else { return nil }
         return text.count < site.count ? site : form
     }
 
