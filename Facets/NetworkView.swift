@@ -646,8 +646,10 @@ private struct JSONTree: View {
                     label(Text("Array(\(array.count))").foregroundStyle(.secondary))
                 }
             } else {
+                // A disclosure group centres what it holds; a plain value sits under its siblings' names.
                 label(Self.leaf(value))
                     .padding(.leading, 13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .font(.system(size: 11, design: .monospaced))
