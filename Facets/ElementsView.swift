@@ -491,11 +491,12 @@ private struct StylesView: View {
         return VStack(alignment: .leading, spacing: 1) {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, property in
                 let change = changed.first { $0.name == property.name }
-                StyleValue(name: property.name, value: change?.value ?? property.value + (property.important ? " !important" : ""), changed: change != nil) { value in
+                let written = property.value + (property.important ? " !important" : "")
+                StyleValue(name: property.name, value: change?.turnedOff ?? change?.value ?? written, changed: change != nil && change?.turnedOff == nil, on: change?.turnedOff == nil, commit: { value in
                     commit(selector, property.name, value)
-                } reset: {
+                }, reset: {
                     facets.styleChanges.removeAll { $0.id == change?.id }
-                }
+                }, toggle: toggle(property.name, in: rule, change: change, written: written))
             }
             ForEach(added) { change in
                 StyleValue(name: change.name, value: change.value, changed: true) { value in
@@ -506,6 +507,18 @@ private struct StylesView: View {
             }
             if selector != nil {
                 StyleAddition { name, value in commit(selector, name, value) }
+            }
+        }
+    }
+
+    /// Turns a property of a rule off, or back on; nil for the browser's own rules, which can't be changed.
+    private func toggle(_ name: String, in rule: StyleRule, change: StyleChange?, written: String) -> (() -> Void)? {
+        guard let selector = selector(of: rule), rule.source != "user agent" else { return nil }
+        return {
+            if change?.turnedOff != nil {
+                facets.styleChanges.removeAll { $0.id == change?.id }
+            } else {
+                facets.changeStyle(StyleChange(selector: selector, turningOff: name, from: change?.value ?? written, fallback: StyleRule.fallback(for: name, turningOff: rule.id, in: rules)))
             }
         }
     }
@@ -534,15 +547,33 @@ private struct StyleValue: View {
     let value: String
     /// Changed here: shown in the accent colour, with a way back.
     let changed: Bool
+    /// Off: turned off with its checkbox, shown struck through.
+    var on = true
     let commit: (String) -> Void
     let reset: () -> Void
+    /// Turns the property off or back on; nil where it can't be, as in the browser's own rules.
+    var toggle: (() -> Void)? = nil
 
     @State private var draft: String?
     @FocusState private var focused: Bool
+    @State private var hovering = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(name).foregroundStyle(Color(nsColor: .systemOrange))
+            // The checkbox shows on the row under the pointer, and stays while the property is off, as in Chrome
+            // DevTools.
+            if let toggle {
+                Toggle("On", isOn: Binding { on } set: { _ in toggle() })
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .opacity(hovering || !on ? 1 : 0)
+                    .padding(.trailing, 4)
+                    .help(on ? "Turn Off" : "Turn On")
+            }
+            Text(name)
+                .foregroundStyle(on ? AnyShapeStyle(Color(nsColor: .systemOrange)) : AnyShapeStyle(.secondary))
+                .strikethrough(!on)
             Text(": ").foregroundStyle(.secondary)
             if let draft {
                 TextField("value", text: Binding { draft } set: { self.draft = $0 })
@@ -563,7 +594,9 @@ private struct StyleValue: View {
                     draft = value
                     focused = true
                 } label: {
-                    Text(value).foregroundStyle(changed ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    Text(value)
+                        .foregroundStyle(!on ? AnyShapeStyle(.secondary) : changed ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .strikethrough(!on)
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.horizontalText)
@@ -580,6 +613,7 @@ private struct StyleValue: View {
             }
         }
         .font(.system(size: 11, design: .monospaced))
+        .onHover { hovering = $0 }
     }
 }
 

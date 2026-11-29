@@ -5,7 +5,24 @@ struct StyleChange: Identifiable, Equatable {
     let id = UUID()
     var selector: String
     var name: String
+    /// What the page gets; for a property turned off, what it falls back to, or nothing when it wasn't the one in
+    /// effect.
     var value: String
+    /// For a property turned off, as Chrome DevTools' checkbox does: the value it had, shown struck through and copied
+    /// as a comment.
+    var turnedOff: String?
+
+    /// Whether the change puts anything on the page.
+    var applies: Bool { !value.isEmpty }
+
+    /// A property turned off in a rule: on the page it takes `fallback`, the value the element would have without
+    /// it, or nothing changes when it wasn't the one in effect (nil).
+    init(selector: String, turningOff name: String, from original: String, fallback: String?) {
+        self.selector = selector
+        self.name = name
+        self.value = fallback ?? ""
+        self.turnedOff = original
+    }
 
     /// A change from what was typed, or nil when it isn't a property and a value: the name is a CSS property's, and
     /// the value can't close the rule it goes in.
@@ -27,12 +44,19 @@ struct StyleChange: Identifiable, Equatable {
     /// The changes as a style sheet, one rule for each selector in the order first changed. Applied to a page they
     /// are marked important, so they win over the site's rules; copied out, they read as written.
     static func css(_ changes: [StyleChange], important: Bool) -> String {
+        // Applied, only what puts something on the page; copied, a property turned off reads as a comment.
+        let shown = important ? changes.filter(\.applies) : changes
         var selectors: [String] = []
-        for change in changes where !selectors.contains(change.selector) {
+        for change in shown where !selectors.contains(change.selector) {
             selectors.append(change.selector)
         }
         return selectors.map { selector in
-            let lines = changes.filter { $0.selector == selector }.map { "  \($0.name): \($0.value)\(important ? " !important" : "");" }
+            let lines = shown.filter { $0.selector == selector }.map { change in
+                if !important, let original = change.turnedOff {
+                    return "  /* \(change.name): \(original); */"
+                }
+                return "  \(change.name): \(change.value)\(important ? " !important" : "");"
+            }
             return "\(selector) {\n\(lines.joined(separator: "\n"))\n}"
         }.joined(separator: "\n\n")
     }
@@ -114,6 +138,19 @@ struct StyleRule: Identifiable, Equatable {
             }
         }
         return rules
+    }
+
+    /// What an element's property becomes when the one in a rule is turned off: the value of the declaration that
+    /// would win next among its own rules (an important one first, then the first in order), or `unset` when none
+    /// sets it, so it inherits or takes its initial value. Nil when that rule's declaration isn't the one in effect.
+    static func fallback(for name: String, turningOff ruleID: Int, in rules: [StyleRule]) -> String? {
+        let own = rules.filter { !$0.inherited }
+        func winner(_ candidates: [StyleRule]) -> (rule: StyleRule, property: Property)? {
+            let setting = candidates.compactMap { rule in rule.properties.last { $0.name == name }.map { (rule, $0) } }
+            return setting.first { $0.1.important } ?? setting.first
+        }
+        guard winner(own)?.rule.id == ruleID else { return nil }
+        return winner(own.filter { $0.id != ruleID }).map { $0.property.value } ?? "unset"
     }
 
     /// From the result of `CSS.getComputedStyleForNode`, by name.

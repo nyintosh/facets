@@ -86,6 +86,19 @@ struct DOMTreeCheck {
         check(StyleChange(selector: "p", name: "co lor", value: "red") == nil && StyleChange(selector: "p", name: "color", value: " ") == nil, "a change needs a property and a value")
         check(StyleChange.css(changes, important: false) == ".lead {\n  color: blue;\n  margin-top: 2px;\n}\n\n#intro {\n  padding: 8px;\n}", "changes group by selector, as written")
         check(StyleChange.css(changes, important: true).contains("color: blue !important;"), "applied, they win over the site's rules")
+        let off = [StyleChange(selector: "h1", turningOff: "color", from: "red", fallback: "black"), StyleChange(selector: "p", turningOff: "margin", from: "0", fallback: nil)]
+        check(StyleChange.css(off, important: true) == "h1 {\n  color: black !important;\n}", "a property turned off gives the page its fallback, and nothing when it wasn't in effect")
+        let cascade = [
+            StyleRule(id: 0, selector: StyleRule.elementSelector, source: "", properties: [.init(name: "margin", value: "4px")]),
+            StyleRule(id: 1, selector: "h1.lead", source: "site.css", properties: [.init(name: "color", value: "red")]),
+            StyleRule(id: 2, selector: "h1", source: "site.css", properties: [.init(name: "color", value: "blue"), .init(name: "margin", value: "0")]),
+            StyleRule(id: 3, selector: "h1", source: "user agent", properties: [.init(name: "font-weight", value: "bold"), .init(name: "margin", value: "0.67em", important: true)]),
+        ]
+        check(StyleRule.fallback(for: "color", turningOff: 1, in: cascade) == "blue", "turning off the winning declaration falls back to the next rule's")
+        check(StyleRule.fallback(for: "color", turningOff: 2, in: cascade) == nil, "a declaration another rule overrides changes nothing")
+        check(StyleRule.fallback(for: "font-weight", turningOff: 3, in: cascade) == "unset", "with no other declaration the property is unset")
+        check(StyleRule.fallback(for: "margin", turningOff: 0, in: cascade) == nil && StyleRule.fallback(for: "margin", turningOff: 3, in: cascade) == "4px", "an important declaration wins over the order")
+        check(StyleChange.css(off, important: false) == "h1 {\n  /* color: red; */\n}\n\np {\n  /* margin: 0; */\n}", "copied, properties turned off are comments")
         check(StyleChange.script(applying: "p { content: \"x\"; }").contains(#"("p { content: \"x\"; }")"#), "the sheet's text is quoted for the script")
         print("DOM tree checks passed.")
     }

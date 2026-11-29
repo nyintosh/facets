@@ -753,7 +753,7 @@ final class Facets {
                         // since WebKit gives it the page's address like a rule of the site's.
                         .filter { $0.selector != PaneScript.touchCursorSelector || $0.properties.map(\.name) != ["cursor"] }
                         .filter { rule in
-                            let changed = Set(changes.filter { $0.selector == rule.selector }.map { $0.name.lowercased() })
+                            let changed = Set(changes.filter { $0.applies && $0.selector == rule.selector }.map { $0.name.lowercased() })
                             return changed.isEmpty || rule.selector == StyleRule.elementSelector || !rule.properties.allSatisfy(\.important) || Set(rule.properties.map(\.name)) != changed
                         }
                     reply(rules, StyleRule.computed(computed))
