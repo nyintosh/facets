@@ -12,8 +12,6 @@ struct PerformanceView: View {
     @State private var timings: [Pane.ID: PageTimings] = [:]
     /// Counts readings asked for with Measure Again.
     @State private var readings = 0
-    @State private var profiles: [Pane.ID: CPUProfile] = [:]
-    @State private var timelines: [Pane.ID: PageTimeline] = [:]
 
     private static let nameWidth: CGFloat = 190
     private static let barHeight: CGFloat = 5
@@ -64,12 +62,12 @@ struct PerformanceView: View {
                 }
                 // What the last recording found, a list for each device.
                 HStack(alignment: .top, spacing: 24) {
-                    ForEach(panes.filter { profiles[$0.id] != nil || timelines[$0.id] != nil }) { pane in
+                    ForEach(panes.filter { facets.recordedProfiles[$0.id] != nil || facets.recordedTimelines[$0.id] != nil }) { pane in
                         VStack(alignment: .leading, spacing: 10) {
-                            if let timeline = timelines[pane.id] {
+                            if let timeline = facets.recordedTimelines[pane.id] {
                                 self.timeline(timeline, of: pane)
                             }
-                            if let profile = profiles[pane.id] {
+                            if let profile = facets.recordedProfiles[pane.id] {
                                 self.profile(profile, of: pane)
                             }
                         }
@@ -78,8 +76,8 @@ struct PerformanceView: View {
                 .padding(ToolsDock.inset + 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Each device's calls over time, as Chrome DevTools' flame chart draws them.
-                ForEach(panes.filter { profiles[$0.id]?.spans.isEmpty == false }) { pane in
-                    if let profile = profiles[pane.id] {
+                ForEach(panes.filter { facets.recordedProfiles[$0.id]?.spans.isEmpty == false }) { pane in
+                    if let profile = facets.recordedProfiles[pane.id] {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(pane.device): calls over time")
                                 .font(.system(size: 11, weight: .semibold))
@@ -121,11 +119,11 @@ struct PerformanceView: View {
     private func record(_ panes: [Pane]) {
         if recording {
             for pane in panes where facets.profiling.contains(pane.id) {
-                facets.stopRecording(pane.id) { profiles[pane.id] = $0 } timeline: { timelines[pane.id] = $0 }
+                facets.stopRecording(pane.id) { facets.recordedProfiles[pane.id] = $0 } timeline: { facets.recordedTimelines[pane.id] = $0 }
             }
         } else {
-            profiles = [:]
-            timelines = [:]
+            facets.recordedProfiles = [:]
+            facets.recordedTimelines = [:]
             panes.forEach { facets.startRecording($0.id) }
         }
     }

@@ -45,6 +45,10 @@ final class Facets {
             save()
             if url != oldValue {
                 clearNetworkLogs()
+                // An audit belongs to the page it ran on.
+                auditResults = [:]
+                auditFailures = []
+                auditedURL = nil
             }
             if let url, url != oldValue {
                 history.visited(url)
@@ -154,6 +158,15 @@ final class Facets {
     }
     /// Panes whose script time is being recorded, and for WebKit panes what to call when the recording comes back.
     var profiling: Set<Pane.ID> = []
+    /// Each pane's last recording, kept until the next Record so it outlives switching tabs, as in Chrome DevTools.
+    var recordedProfiles: [Pane.ID: CPUProfile] = [:]
+    var recordedTimelines: [Pane.ID: PageTimeline] = [:]
+    /// The Audits tab's last run, kept here so it outlives switching tabs: what each device breaks, the devices still
+    /// being checked and those that couldn't be, and the page it ran on.
+    var auditResults: [Pane.ID: [AuditIssue]] = [:]
+    var auditsRunning: Set<Pane.ID> = []
+    var auditFailures: Set<Pane.ID> = []
+    var auditedURL: URL?
     @ObservationIgnored private var profileReplies: [Pane.ID: (CPUProfile) -> Void] = [:]
     /// A WebKit pane's timeline as its recording comes in, record by record; for a Chromium pane, its page's counts
     /// of time at the start of the recording, to take from the counts at its end.
@@ -494,6 +507,11 @@ final class Facets {
         picking.remove(pane)
         picked[pane] = nil
         profiling.remove(pane)
+        recordedProfiles[pane] = nil
+        recordedTimelines[pane] = nil
+        auditResults[pane] = nil
+        auditsRunning.remove(pane)
+        auditFailures.remove(pane)
         profileReplies[pane] = nil
         timelines[pane] = nil
         metricsAtStart[pane] = nil

@@ -9,29 +9,23 @@ struct AuditView: View {
     let shown: Pane?
     let filter: String
 
-    @State private var results: [Pane.ID: [AuditIssue]] = [:]
-    /// Devices whose check hasn't come back yet.
-    @State private var running: Set<Pane.ID> = []
-    @State private var failed: Set<Pane.ID> = []
     @State private var open: Set<String> = []
-    /// The page the results are for.
-    @State private var audited: URL?
 
     var body: some View {
         let panes = facets.panes.filter { shown == nil || $0.id == shown?.id }
-        let merged = AuditIssue.merged(results.filter { result in panes.contains { $0.id == result.key } })
+        let merged = AuditIssue.merged(facets.auditResults.filter { result in panes.contains { $0.id == result.key } })
             .filter { filter.isEmpty || $0.issue.help.localizedCaseInsensitiveContains(filter) || $0.issue.id.localizedCaseInsensitiveContains(filter) }
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button("Run Audit", systemImage: "play.fill") { run(panes) }
                     .controlSize(.small)
-                    .disabled(facets.url == nil || !running.isEmpty)
-                if !running.isEmpty {
+                    .disabled(facets.url == nil || !facets.auditsRunning.isEmpty)
+                if !facets.auditsRunning.isEmpty {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Checking \(running.count == 1 ? "1 device" : "\(running.count) devices")…")
+                    Text("Checking \(facets.auditsRunning.count == 1 ? "1 device" : "\(facets.auditsRunning.count) devices")…")
                         .foregroundStyle(.secondary)
-                } else if audited != nil {
+                } else if facets.auditedURL != nil {
                     Text(summary(merged.count, panes))
                         .foregroundStyle(.secondary)
                 }
@@ -52,38 +46,32 @@ struct AuditView: View {
                 }
             }
             .overlay {
-                if audited == nil, running.isEmpty {
+                if facets.auditedURL == nil, facets.auditsRunning.isEmpty {
                     ContentUnavailableView("No Audit Yet", systemImage: "checklist", description: Text(facets.url == nil ? "Open a page, then run an audit." : "Run Audit checks this page on \(panes.count == 1 ? panes[0].device : "every device")."))
-                } else if merged.isEmpty, running.isEmpty, failed.isEmpty {
+                } else if merged.isEmpty, facets.auditsRunning.isEmpty, facets.auditFailures.isEmpty {
                     ContentUnavailableView("Nothing to Fix", systemImage: "checkmark.circle", description: Text("axe-core found no broken rules. It can’t check everything; a person still should."))
                 }
             }
         }
-        // Results belong to the page they were run on.
-        .onChange(of: facets.url) {
-            results = [:]
-            failed = []
-            audited = nil
-        }
     }
 
     private func summary(_ count: Int, _ panes: [Pane]) -> String {
-        let devices = failed.isEmpty ? "" : " \(failed.count == 1 ? "1 device" : "\(failed.count) devices") couldn’t be checked."
+        let devices = facets.auditFailures.isEmpty ? "" : " \(facets.auditFailures.count == 1 ? "1 device" : "\(facets.auditFailures.count) devices") couldn’t be checked."
         return (count == 1 ? "1 rule broken." : "\(count) rules broken.") + devices
     }
 
     private func run(_ panes: [Pane]) {
-        audited = facets.url
-        failed = []
+        facets.auditedURL = facets.url
+        facets.auditFailures = []
         for pane in panes {
-            running.insert(pane.id)
+            facets.auditsRunning.insert(pane.id)
             facets.audit(pane.id) { issues in
-                running.remove(pane.id)
+                facets.auditsRunning.remove(pane.id)
                 if let issues {
-                    results[pane.id] = issues
+                    facets.auditResults[pane.id] = issues
                 } else {
-                    results[pane.id] = nil
-                    failed.insert(pane.id)
+                    facets.auditResults[pane.id] = nil
+                    facets.auditFailures.insert(pane.id)
                 }
             }
         }
