@@ -128,7 +128,8 @@ nonisolated struct NetworkRequest: Identifiable, Equatable, Sendable {
         headers.filter { $0.key.lowercased() == name }.map(\.value)
     }
 
-    /// A curl command that makes the same request.
+    /// A curl command that makes the same request. The headers curl works out itself are left to it: the length,
+    /// from the body, and the encodings, which `--compressed` asks for and decodes, so the response prints as text.
     var curl: String {
         func quoted(_ text: String) -> String {
             "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -137,14 +138,19 @@ nonisolated struct NetworkRequest: Identifiable, Equatable, Sendable {
         if method != "GET" {
             parts += ["-X", method]
         }
-        for (name, value) in requestHeaders.sorted(by: { $0.key < $1.key }) {
+        for (name, value) in requestHeaders.sorted(by: { $0.key < $1.key }) where !Self.curlsOwnHeaders.contains(name.lowercased()) {
             parts += ["-H", quoted("\(name): \(value)")]
         }
         if let requestBody {
             parts += ["--data-raw", quoted(requestBody)]
         }
+        if !header("accept-encoding", in: requestHeaders).isEmpty {
+            parts.append("--compressed")
+        }
         return parts.joined(separator: " ")
     }
+
+    private static let curlsOwnHeaders: Set<String> = ["content-length", "accept-encoding"]
 
     /// The last part of the address, as browsers' network lists name a request.
     var name: String {

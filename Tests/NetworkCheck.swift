@@ -54,9 +54,9 @@ struct NetworkCheck {
 
         // A request as curl, quoted for the shell, and its query.
         var post = NetworkRequest(id: "p", url: "https://api.test/cart?id=7&q=a%20b", method: "POST", kind: .fetch, start: 0)
-        post.requestHeaders = ["Content-Type": "application/json", "X-Note": "it's"]
+        post.requestHeaders = ["Content-Type": "application/json", "X-Note": "it's", "Content-Length": "12", "Accept-Encoding": "gzip, br"]
         post.requestBody = #"{"sku":"A1"}"#
-        check(post.curl == #"curl 'https://api.test/cart?id=7&q=a%20b' -X POST -H 'Content-Type: application/json' -H 'X-Note: it'\''s' --data-raw '{"sku":"A1"}'"#, "curl repeats the request, safely quoted")
+        check(post.curl == #"curl 'https://api.test/cart?id=7&q=a%20b' -X POST -H 'Content-Type: application/json' -H 'X-Note: it'\''s' --data-raw '{"sku":"A1"}' --compressed"#, "curl repeats the request, safely quoted, and leaves the length and encodings to curl")
         check(post.query.map { "\($0.name)=\($0.value)" } == ["id=7", "q=a b"], "the query is read name by name")
         var withCookies = NetworkRequest(id: "c", url: "https://shop.test/", method: "GET", kind: .document, start: 0)
         withCookies.requestHeaders = ["Cookie": "sid=abc; theme=dark;flag"]
