@@ -14,6 +14,9 @@ struct ElementsView: View {
     /// The states forced on each element, such as `hover`, as Chrome DevTools' :hov does.
     @State private var forced: [Int: Set<String>] = [:]
     @FocusState private var outlineFocused: Bool
+    /// The deepest element the breadcrumb path has reached: choosing one of its ancestors keeps the path below it,
+    /// as in Chrome DevTools.
+    @State private var trailEnd: Int?
 
     /// The states an element can be forced into, in Chrome DevTools' order.
     private static let states = ["active", "hover", "focus", "focus-visible", "focus-within", "visited"]
@@ -85,7 +88,7 @@ struct ElementsView: View {
             }
             if let tree, let selection {
                 Divider()
-                breadcrumbs(to: selection, in: tree)
+                breadcrumbs(to: trailEnd.flatMap { Self.isAncestor(selection, of: $0, in: tree) ? $0 : nil } ?? selection, selected: selection, in: tree)
             }
           }
             SideDivider(width: $stylesWidth, range: Self.stylesWidths, sideLeads: false) { Self.usualStylesWidth }
@@ -101,8 +104,14 @@ struct ElementsView: View {
                 facets.loadDocument(pane.id)
             }
         }
+        .onChange(of: selection) {
+            if let selection, let tree = facets.domTrees[pane.id], trailEnd.map({ !Self.isAncestor(selection, of: $0, in: tree) }) ?? true {
+                trailEnd = selection
+            }
+        }
         .onChange(of: tree?.root) {
             forced = [:]
+            trailEnd = nil
             openBody()
         }
         // An element picked on the page is selected, with the elements above it opened to show it.
@@ -278,9 +287,9 @@ struct ElementsView: View {
 
     /// The selected element's ancestors as a path under the outline, as Chrome DevTools shows it; each selects its
     /// element.
-    private func breadcrumbs(to node: Int, in tree: DOMTree) -> some View {
+    private func breadcrumbs(to end: Int, selected node: Int, in tree: DOMTree) -> some View {
         var path: [DOMNode] = []
-        var current: Int? = node
+        var current: Int? = end
         while let id = current, let found = tree.nodes[id], found.type == DOMNode.element {
             path.insert(found, at: 0)
             current = found.parent
@@ -299,7 +308,7 @@ struct ElementsView: View {
                     .onHover { inside in
                         facets.highlight(inside ? element.id : nil, in: pane.id)
                     }
-                    if element.id != node {
+                    if element.id != end {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 7, weight: .semibold))
                             .foregroundStyle(.tertiary)
@@ -312,6 +321,16 @@ struct ElementsView: View {
         }
         .scrollIndicators(.hidden)
         .frame(height: 22)
+    }
+
+    /// Whether `node` is `descendant` itself or one of the elements above it.
+    private static func isAncestor(_ node: Int, of descendant: Int, in tree: DOMTree) -> Bool {
+        var current: Int? = descendant
+        while let id = current {
+            if id == node { return true }
+            current = tree.nodes[id]?.parent
+        }
+        return false
     }
 
     /// An element as a breadcrumb names it: its tag, then its id, then its first class.
