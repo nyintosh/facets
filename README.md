@@ -75,4 +75,4 @@ Open in Simulator needs Xcode's iOS simulators. [docs/development.md](docs/devel
 
 MIT. See [LICENSE](LICENSE).
 
-Facets includes [axe-core](https://github.com/dequelabs/axe-core) by Deque Systems, unchanged, under the Mozilla Public License 2.0; its licence and third-party notices are in `Facets/ThirdParty/`. The Chromium Embedded Framework is downloaded at build time under its own BSD licence.
+Facets includes [axe-core](https://github.com/dequelabs/axe-core) by Deque Systems, unchanged, under the Mozilla Public License 2.0; its licence and third-party notices are in `Facets/ThirdParty/`. The Chromium Embedded Framework is downloaded at build time under its own BSD licence; the app carries that licence and Chromium's credits in its resources.
