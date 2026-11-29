@@ -16,7 +16,7 @@ struct ConsoleList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(entries, id: \.entry.id) { item in
-                        ConsoleRow(entry: item.entry, device: item.device, devices: devices) {
+                        ConsoleRow(entry: item.entry, pane: item.pane, device: item.device, devices: devices) {
                             if let url = item.entry.url {
                                 reveal(url, item.entry.line ?? 0, item.pane)
                             }
@@ -46,12 +46,38 @@ struct ConsoleList: View {
 
 struct ConsoleRow: View {
     let entry: ConsoleEntry
+    let pane: Pane.ID
     var device: String?
     var devices: [String] = []
     /// Opens the line's script in the Sources tab, from its source.
     let reveal: () -> Void
 
+    /// Whether the line's objects are open, showing their properties.
+    @State private var open = false
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            line
+            if open {
+                // One object opens straight to its properties; several each open on their own, as in Chrome DevTools.
+                Group {
+                    if entry.objects.count == 1 {
+                        ObjectProperties(object: entry.objects[0].object, pane: pane)
+                    } else {
+                        ForEach(Array(entry.objects.enumerated()), id: \.offset) { _, item in
+                            ObjectNode(name: nil, text: item.text, object: item.object, pane: pane)
+                        }
+                    }
+                }
+                .padding(.leading, 40)
+            }
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, ToolsDock.inset)
+        .background(tint)
+    }
+
+    private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .semibold))
@@ -63,6 +89,9 @@ struct ConsoleRow: View {
                     ForEach(devices, id: \.self) { tag($0).hidden() }
                     tag(device)
                 }
+            }
+            if !entry.objects.isEmpty {
+                DisclosureButton(open: $open)
             }
             Text(entry.text)
                 .font(.system(size: 11, design: .monospaced))
@@ -87,9 +116,6 @@ struct ConsoleRow: View {
                     .help("Show in Sources")
             }
         }
-        .padding(.vertical, 3)
-        .padding(.horizontal, ToolsDock.inset)
-        .background(tint)
     }
 
     private func tag(_ device: String) -> some View {
@@ -189,5 +215,80 @@ struct ConsolePrompt: View {
         }
         .padding(.horizontal, ToolsDock.inset)
         .padding(.vertical, 6)
+    }
+}
+
+/// The triangle that opens an object in the console.
+private struct DisclosureButton: View {
+    @Binding var open: Bool
+
+    var body: some View {
+        Button(open ? "Collapse" : "Expand", systemImage: "chevron.right") { open.toggle() }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(open ? 90 : 0))
+            .animation(Motion.quick, value: open)
+            .frame(width: 10)
+    }
+}
+
+/// An object's own properties, asked for from the engine when they show.
+private struct ObjectProperties: View {
+    @Environment(Facets.self) private var facets
+    let object: ConsoleObject
+    let pane: Pane.ID
+
+    @State private var properties: [ScopeVariable]?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let properties {
+                if properties.isEmpty {
+                    Text("No properties")
+                        .foregroundStyle(.tertiary)
+                }
+                ForEach(properties) { property in
+                    ObjectNode(name: property.name, text: property.value, object: property.objectID.map(ConsoleObject.remote), pane: pane)
+                }
+            } else {
+                ProgressView()
+                    .controlSize(.mini)
+            }
+        }
+        .font(.system(size: 11, design: .monospaced))
+        .task { facets.properties(of: object, in: pane) { properties = $0 } }
+    }
+}
+
+/// A property, or one of a line's objects: its name and value, and a triangle that opens it when it's an object.
+private struct ObjectNode: View {
+    let name: String?
+    let text: String
+    let object: ConsoleObject?
+    let pane: Pane.ID
+
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if object != nil {
+                    DisclosureButton(open: $open)
+                } else {
+                    Color.clear
+                        .frame(width: 10, height: 1)
+                }
+                Text("\(Text(name.map { "\($0): " } ?? "").foregroundStyle(Color(nsColor: .systemPurple)))\(text)")
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+            }
+            if open, let object {
+                ObjectProperties(object: object, pane: pane)
+                    .padding(.leading, 14)
+            }
+        }
+        .font(.system(size: 11, design: .monospaced))
     }
 }

@@ -16,7 +16,7 @@ enum PaneScript {
     static let chromium = source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false)
 
     /// Runs `code` in the page and returns its value as text, for the console's prompt in a WebKit pane.
-    static let run = "return (window.__facetsFormat ?? String)((0, eval)(code))"
+    static let run = "const value = (0, eval)(code); return { text: (window.__facetsFormat ?? String)(value), kept: window.__facetsKeep?.(value) ?? null }"
 
     /// Turns the WebKit touch layer on or off in the page that's open.
     static func touch(_ on: Bool) -> String {
@@ -208,6 +208,16 @@ enum PaneScript {
             return '{' + keys.slice(0, 5).map(key => key + ': ' + short(value[key])).join(', ') + (keys.length > 5 ? ', …' : '') + '}';
           };
           window.__facetsFormat = format;
+          // Logged objects are kept, the newest few hundred, so the console can open them later through the inspector.
+          const kept = new Map();
+          let lastKept = 0;
+          window.__facetsKeep = value => {
+            if (value === null || typeof value !== 'object') return null;
+            kept.set(++lastKept, value);
+            if (kept.size > 500) kept.delete(kept.keys().next().value);
+            return lastKept;
+          };
+          window.__facetsKept = number => kept.get(number);
           if (\(reportsConsole)) {
             const levels = { log: 'log', info: 'info', warn: 'warning', error: 'error', debug: 'debug' };
             for (const [method, level] of Object.entries(levels)) {
@@ -216,7 +226,8 @@ enum PaneScript {
                 // The caller is the stack's second frame, "name@url:line:column", the first being this function.
                 const caller = (new Error().stack || '').split('\\n')[1] || '';
                 const at = caller.match(/(https?:[^\\s]*?|file:[^\\s]*?):(\\d+):\\d+$/);
-                post({ kind: 'console', level, text: values.map(format).join(' '), url: at?.[1], line: at ? Number(at[2]) : undefined });
+                const objects = values.map(value => ({ text: format(value), kept: window.__facetsKeep(value) })).filter(object => object.kept !== null);
+                post({ kind: 'console', level, text: values.map(format).join(' '), url: at?.[1], line: at ? Number(at[2]) : undefined, objects });
                 original.apply(console, values);
               };
             }
@@ -260,7 +271,11 @@ enum PaneMessage {
             guard let text = message["text"] as? String else { return nil }
             let level = (message["level"] as? String).flatMap(ConsoleEntry.Level.init) ?? .log
             // The page counts lines from 1; the protocols, and these entries, from 0.
-            self = .logged(ConsoleEntry(level: level, text: text, url: message["url"] as? String, line: (message["line"] as? Int).map { $0 - 1 }))
+            var entry = ConsoleEntry(level: level, text: text, url: message["url"] as? String, line: (message["line"] as? Int).map { $0 - 1 })
+            entry.objects = (message["objects"] as? [[String: Any]] ?? []).compactMap { object in
+                (object["kept"] as? Int).map { (object["text"] as? String ?? "", ConsoleObject.kept($0)) }
+            }
+            self = .logged(entry)
         default:
             return nil
         }

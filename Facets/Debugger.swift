@@ -94,6 +94,8 @@ struct Pause: Equatable {
 struct ScopeVariable: Identifiable, Equatable {
     var name: String
     var value: String
+    /// For an object or array, its id in the inspector, to ask for its own properties.
+    var objectID: String?
 
     var id: String { name }
 
@@ -103,7 +105,8 @@ struct ScopeVariable: Identifiable, Equatable {
         let properties = result?["result"] as? [[String: Any]] ?? result?["properties"] as? [[String: Any]] ?? []
         return properties.compactMap { property in
             guard let name = property["name"] as? String, let value = property["value"] as? [String: Any] else { return nil }
-            return ScopeVariable(name: name, value: text(of: value))
+            let opens = value["type"] as? String == "object" && value["subtype"] as? String != "null"
+            return ScopeVariable(name: name, value: text(of: value), objectID: opens ? value["objectId"] as? String : nil)
         }
     }
 

@@ -516,6 +516,24 @@ final class Facets {
         }
     }
 
+    /// An object's own properties, for the console to open it; each one that is an object can be opened in turn.
+    func properties(of object: ConsoleObject, in pane: Pane.ID, reply: @escaping ([ScopeVariable]) -> Void) {
+        switch object {
+        case .remote(let id):
+            inspector(pane, send: "Runtime.getProperties", params: ["objectId": id, "ownProperties": true]) { result in
+                reply(ScopeVariable.variables(result).filter { $0.name != "__proto__" })
+            }
+        case .kept(let number):
+            inspector(pane, send: "Runtime.evaluate", params: ["expression": "window.__facetsKept(\(number))"]) { [weak self] result in
+                guard let id = (result?["result"] as? [String: Any])?["objectId"] as? String else {
+                    reply([])
+                    return
+                }
+                self?.properties(of: .remote(id), in: pane, reply: reply)
+            }
+        }
+    }
+
     /// Shows a script at a line in the Sources tab, for the pane whose console named it.
     func revealSource(_ url: String, line: Int, in pane: Pane.ID) {
         showTools(.sources, for: pane)
@@ -781,15 +799,19 @@ final class Facets {
         if let webView = webViews[pane] {
             Task {
                 do {
-                    let value = try await webView.callAsyncJavaScript(PaneScript.run, arguments: ["code": code], contentWorld: .page)
-                    log(ConsoleEntry(level: .result, text: value.map { "\($0)" } ?? "undefined"), in: pane)
+                    let value = try await webView.callAsyncJavaScript(PaneScript.run, arguments: ["code": code], contentWorld: .page) as? [String: Any]
+                    var entry = ConsoleEntry(level: .result, text: value?["text"] as? String ?? "undefined")
+                    if let kept = value?["kept"] as? Int {
+                        entry.objects = [(entry.text, .kept(kept))]
+                    }
+                    log(entry, in: pane)
                 } catch {
                     let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
                     log(ConsoleEntry(level: .error, text: message), in: pane)
                 }
             }
         }
-        chromiumViews[pane]?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": code, "replMode": true, "includeCommandLineAPI": true]) { [weak self] _, result in
+        chromiumViews[pane]?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": code, "replMode": true, "includeCommandLineAPI": true, "generatePreview": true]) { [weak self] _, result in
             self?.log(ConsoleEntry.devToolsResult(result), in: pane)
         }
     }

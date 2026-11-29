@@ -26,6 +26,8 @@ struct ConsoleEntry: Identifiable {
     let time = Date()
     /// How many times in a row the same message came, shown once with this count, as Chrome DevTools does.
     var repeats = 1
+    /// The objects in the line, each with its one-line preview, to open as Chrome DevTools does.
+    var objects: [(text: String, object: ConsoleObject)] = []
 
     /// Where it came from, as "file.js:12".
     var source: String? {
@@ -61,6 +63,7 @@ struct ConsoleEntry: Identifiable {
             let arguments = params["args"] as? [[String: Any]] ?? []
             let frame = ((params["stackTrace"] as? [String: Any])?["callFrames"] as? [[String: Any]])?.first
             self.init(level: Self.level(params["type"] as? String), text: arguments.map(Self.text(of:)).joined(separator: " "), url: frame?["url"] as? String, line: frame?["lineNumber"] as? Int)
+            objects = arguments.compactMap(Self.object(_:))
         case "Runtime.exceptionThrown":
             guard let details = params["exceptionDetails"] as? [String: Any] else { return nil }
             let exception = details["exception"] as? [String: Any]
@@ -88,7 +91,16 @@ struct ConsoleEntry: Identifiable {
             let exception = details["exception"] as? [String: Any]
             return ConsoleEntry(level: .error, text: exception?["description"] as? String ?? details["text"] as? String ?? "Error")
         }
-        return ConsoleEntry(level: .result, text: (reply?["result"] as? [String: Any]).map(text(of:)) ?? "undefined")
+        let result = reply?["result"] as? [String: Any]
+        var entry = ConsoleEntry(level: .result, text: result.map(text(of:)) ?? "undefined")
+        entry.objects = result.flatMap(object(_:)).map { [$0] } ?? []
+        return entry
+    }
+
+    /// A remote value that opens: an object or array, not null, not a function.
+    private static func object(_ value: [String: Any]) -> (text: String, object: ConsoleObject)? {
+        guard value["type"] as? String == "object", value["subtype"] as? String != "null", let id = value["objectId"] as? String else { return nil }
+        return (text(of: value), .remote(id))
     }
 
     /// A DevTools remote object as text: a string as it is, other values as their JSON, an object or array by the
@@ -121,4 +133,12 @@ struct ConsoleEntry: Identifiable {
         default: .log
         }
     }
+}
+
+/// An object a console line holds, to ask the engine for its properties.
+enum ConsoleObject: Hashable {
+    /// An inspector protocol's object id.
+    case remote(String)
+    /// A value a WebKit page's script kept when it was logged, by its number there; the inspector reaches it by that.
+    case kept(Int)
 }
