@@ -277,10 +277,12 @@ private struct FlameChart: View {
                         let rect = CGRect(x: x, y: CGFloat(span.depth) * Self.rowHeight, width: max((span.end - span.start) / visible * width - 1, 1), height: Self.rowHeight - 1)
                         let color = Color(nsColor: Self.color(for: span.entry.url))
                         context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(span == selected ? color : color.opacity(0.75)))
-                        if rect.width > 30 {
+                        // The name starts where the call shows, so a call that began before the view keeps its name.
+                        let shown = rect.intersection(CGRect(origin: .zero, size: size))
+                        if shown.width > 30 {
                             var label = context
-                            label.clip(to: Path(rect.insetBy(dx: 3, dy: 0)))
-                            label.draw(Text(span.entry.function).font(.system(size: 10)).foregroundStyle(.white), at: CGPoint(x: rect.minX + 3, y: rect.midY), anchor: .leading)
+                            label.clip(to: Path(shown.insetBy(dx: 3, dy: 0)))
+                            label.draw(Text(span.entry.function).font(.system(size: 10)).foregroundStyle(.white), at: CGPoint(x: shown.minX + 3, y: shown.midY), anchor: .leading)
                         }
                     }
                 }
