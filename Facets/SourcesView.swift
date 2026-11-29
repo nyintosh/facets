@@ -36,10 +36,16 @@ struct SourcesView: View {
         let script: SourceScript
         /// From 0, as the protocols count.
         let line: Int
-        let text: String
+        /// The line around the first match, cut to show it near the start: what comes before, the match, and after.
+        let before: String
+        let match: String
+        let after: String
 
         var id: String { "\(script.id) \(line)" }
     }
+
+    /// How many characters before a match a found line keeps, so the match shows in a narrow list.
+    private static let foundLead = 12
 
     private struct Hover: Equatable {
         var line: Int
@@ -427,7 +433,7 @@ struct SourcesView: View {
                                 Text("\(line.line + 1)")
                                     .monospacedDigit()
                                     .foregroundStyle(.tertiary)
-                                Text(line.text)
+                                Text("\(line.before)\(Text(line.match).fontWeight(.bold).foregroundStyle(.tint))\(line.after)")
                                     .lineLimit(1)
                             }
                             .font(.system(size: 11, design: .monospaced))
@@ -465,11 +471,13 @@ struct SourcesView: View {
             facets.inspector(pane.id, send: "Debugger.searchInContent", params: ["scriptId": script.id, "query": text, "caseSensitive": false, "isRegex": false]) { result in
                 guard query == text else { return }
                 for match in result?["result"] as? [[String: Any]] ?? [] {
-                    if let line = (match["lineNumber"] as? NSNumber)?.intValue, let content = match["lineContent"] as? String {
-                        // A minified script is one long line; show the part around the text.
-                        let start = content.range(of: text, options: .caseInsensitive).flatMap { content.index($0.lowerBound, offsetBy: -40, limitedBy: content.startIndex) } ?? content.startIndex
-                        let around = content[start...]
-                        found.append(Found(script: script, line: line, text: String(around.prefix(200)).trimmingCharacters(in: .whitespaces)))
+                    if let line = (match["lineNumber"] as? NSNumber)?.intValue, let content = match["lineContent"] as? String,
+                       let range = content.range(of: text, options: .caseInsensitive) {
+                        // A long line, such as a minified script's, shows from a little before the text, marked cut.
+                        let start = content.index(range.lowerBound, offsetBy: -Self.foundLead, limitedBy: content.startIndex) ?? content.startIndex
+                        let lead = content[start..<range.lowerBound]
+                        let before = start == content.startIndex ? String(lead.drop { $0.isWhitespace }) : "…" + lead
+                        found.append(Found(script: script, line: line, before: before, match: String(content[range]), after: String(content[range.upperBound...].prefix(200))))
                     }
                 }
                 waiting -= 1
