@@ -1,3 +1,4 @@
+import Sparkle
 import SwiftUI
 
 @main
@@ -14,7 +15,12 @@ struct FacetsApp: App {
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 1440, height: 900)
-        .commands { FacetsCommands(facets: facets) }
+        .commands {
+            FacetsCommands(facets: facets)
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { appDelegate.updater.checkForUpdates(nil) }
+            }
+        }
 
         Window("History", id: HistoryView.windowID) {
             HistoryView()
@@ -38,7 +44,10 @@ struct FacetsApp: App {
 }
 
 /// Chromium starts before the window opens its panes, and the app quits only after every Chromium browser closed.
+/// Sparkle checks the release feed for updates, at its own pace and from Check for Updates….
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         Chromium.start()
     }

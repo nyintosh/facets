@@ -52,15 +52,8 @@ And Web Inspector opens its window by itself in two cases. Its frontend brings t
 
 ## Release
 
-A release is built with the Developer ID certificate, a secure timestamp and no debugging entitlement, so Apple's notary service accepts it:
+`tools/release.sh VERSION` archives the app, exports it with the Developer ID certificate, puts it in a DMG, has Apple notarize the DMG (with an App Store Connect API key) and staples it, adds the release to `appcast.xml`, tags it, pushes, and makes the GitHub release with the DMG and the version's notes from `CHANGELOG.md`.
 
-```sh
-xcodebuild -project Facets.xcodeproj -scheme Facets -configuration Release -derivedDataPath build \
-  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=BC8RBD2A8Y \
-  OTHER_CODE_SIGN_FLAGS=--timestamp CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build
-ditto -c -k --keepParent build/Build/Products/Release/Facets.app build/release/Facets.zip
-xcrun notarytool submit build/release/Facets.zip --keychain-profile facets --wait
-xcrun stapler staple build/Build/Products/Release/Facets.app
-```
+The app and its Chromium helpers run with the hardened runtime; the helpers have JIT (`FacetsHelper/FacetsHelper.entitlements`), which Chromium's JavaScript engine needs. `tools/embed-cef.sh` copies CEF with its licence and Chromium's credits, and signs it with the build's own signing flags; the export signs everything again with the Developer ID.
 
-The app and its Chromium helpers run with the hardened runtime; the helpers have JIT (`FacetsHelper/FacetsHelper.entitlements`), which Chromium's JavaScript engine needs. `tools/embed-cef.sh` signs CEF with the build's own signing flags, so the timestamp reaches it too. The notary profile is stored once in the keychain with `xcrun notarytool store-credentials facets`.
+Updates come through Sparkle: the app reads `appcast.xml` from `main` (`SUFeedURL`), and accepts only updates signed with the key whose public half is `SPARKLE_PUBLIC_KEY` in the project. The private half stays in the maintainer's keychain.

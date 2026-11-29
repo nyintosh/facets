@@ -22,6 +22,14 @@
   </picture>
 </p>
 
+## Install
+
+1. Download `Facets-x.y.dmg` from [Releases](https://github.com/nyintosh/facets/releases/latest).
+2. Open it and drag **Facets** into **Applications**.
+3. Launch it and type a site in the address field.
+
+Facets is signed with a Developer ID and notarized by Apple, so it opens without Gatekeeper warnings. It checks GitHub for updates and installs them from **Check for Updates…** in the Facets menu.
+
 ## What it does
 
 Type a site in the address field and it opens on every device in the window: phones, tablets, laptops and desktops, each at its real screen size and in the browser you choose for it. Follow a link in one and the others follow. Scroll one and, with Sync Scrolling on, the others scroll to the same point of the page.
@@ -62,6 +70,12 @@ open build/Build/Products/Debug/Facets.app
 ```
 
 Open in Simulator needs Xcode's iOS simulators. [docs/development.md](docs/development.md) covers how the parts fit.
+
+`tools/release.sh VERSION` builds, signs, notarizes and publishes a release. It needs the maintainer's Developer ID certificate, App Store Connect API key (`ASC_KEY` path, `ASC_ID`, `ASC_ISSUER` in the environment) and Sparkle signing key, so forks should change the team, feed URL and keys first.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Limits
 
