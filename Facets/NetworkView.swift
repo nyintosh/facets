@@ -10,7 +10,11 @@ struct NetworkView: View {
     let filter: String
     let kind: NetworkRequest.Kind?
 
-    @State private var selection: Row.ID?
+    /// The request selected, kept in the window's state so it outlives switching tabs.
+    private var selection: Row.ID? {
+        get { facets.networkSelection }
+        nonmutating set { facets.networkSelection = newValue }
+    }
     /// The column the list is sorted by: when each request started, at first, as Chrome DevTools has it.
     @State private var sortOrder = [KeyPathComparator(\Row.request.start)]
 
@@ -40,7 +44,7 @@ struct NetworkView: View {
         let span = max(rows.map { $0.request.end ?? $0.request.start }.max() ?? 0, 0.001)
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                Table(rows, selection: $selection, sortOrder: $sortOrder) {
+                Table(rows, selection: Binding { selection } set: { selection = $0 }, sortOrder: $sortOrder) {
                     TableColumn("Name", value: \.request.name) { row in
                         HStack(spacing: 6) {
                             Text(row.request.name)

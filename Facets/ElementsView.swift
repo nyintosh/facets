@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// Where a device's Elements tab is, kept while other tabs show, as in Chrome DevTools: the element selected, the
+/// rows open, the states forced on elements (such as `hover`), and the deepest element the breadcrumb path has
+/// reached, so choosing one of its ancestors keeps the path below it. A new page starts it afresh.
+struct ElementsPlace {
+    var selection: Int?
+    var expanded: Set<Int> = []
+    var forced: [Int: Set<String>] = [:]
+    var trailEnd: Int?
+}
+
 /// The Elements tab: one device's document as an outline, and the styles of the element selected in it. Pointing at
 /// a row highlights its element on the page, drawn by the engine over the page, never added to it.
 struct ElementsView: View {
@@ -7,16 +17,31 @@ struct ElementsView: View {
     let pane: Pane
     let filter: String
 
-    @State private var expanded: Set<Int> = []
-    @State private var selection: Int?
     /// The row to scroll to: an element just picked on the page.
     @State private var revealed: Int?
-    /// The states forced on each element, such as `hover`, as Chrome DevTools' :hov does.
-    @State private var forced: [Int: Set<String>] = [:]
     @FocusState private var outlineFocused: Bool
-    /// The deepest element the breadcrumb path has reached: choosing one of its ancestors keeps the path below it,
-    /// as in Chrome DevTools.
-    @State private var trailEnd: Int?
+
+    // Where the tab is for this device lives in the window's state, so it outlives switching tabs.
+    private var place: ElementsPlace {
+        get { facets.elementsPlaces[pane.id] ?? ElementsPlace() }
+        nonmutating set { facets.elementsPlaces[pane.id] = newValue }
+    }
+    private var expanded: Set<Int> {
+        get { place.expanded }
+        nonmutating set { place.expanded = newValue }
+    }
+    private var selection: Int? {
+        get { place.selection }
+        nonmutating set { place.selection = newValue }
+    }
+    private var forced: [Int: Set<String>] {
+        get { place.forced }
+        nonmutating set { place.forced = newValue }
+    }
+    private var trailEnd: Int? {
+        get { place.trailEnd }
+        nonmutating set { place.trailEnd = newValue }
+    }
 
     /// The states an element can be forced into, in Chrome DevTools' order.
     private static let states = ["active", "hover", "focus", "focus-visible", "focus-within", "visited"]

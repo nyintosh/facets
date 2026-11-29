@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Where a device's Sources tab is, kept while other tabs show, as in Chrome DevTools: the script shown, and the
+/// sites and folders of the outline that are open (they start shut).
+struct SourcesPlace {
+    var scriptID: String?
+    var opened: Set<String> = []
+}
+
 /// The Sources tab: the scripts one device's page loaded, a script's source with a breakpoint on any line (set on
 /// every device at once), and, while the page is stopped, where it stopped, how it got there and its variables.
 struct SourcesView: View {
@@ -7,14 +14,20 @@ struct SourcesView: View {
     let pane: Pane
     let filter: String
 
-    @State private var scriptID: String?
     /// The shown script's text as read, and as shown: coloured, and tidied or not.
     @State private var source: String?
     @State private var text: SourceText?
     /// Whether the script is shown tidied: one statement to a line. A minified script starts that way.
     @State private var tidied = false
-    /// The sites and folders of the outline that are open; they start shut.
-    @State private var opened: Set<String> = []
+    // Where the tab is for this device lives in the window's state, so it outlives switching tabs.
+    private var scriptID: String? {
+        get { facets.sourcesPlaces[pane.id]?.scriptID }
+        nonmutating set { facets.sourcesPlaces[pane.id, default: SourcesPlace()].scriptID = newValue }
+    }
+    private var opened: Set<String> {
+        get { facets.sourcesPlaces[pane.id]?.opened ?? [] }
+        nonmutating set { facets.sourcesPlaces[pane.id, default: SourcesPlace()].opened = newValue }
+    }
     /// A script and line asked for from the console, the line in the real file; marked while that script shows.
     @State private var revealed: (script: String, line: Int)?
     /// The call the variables are shown for; the innermost when nil.
@@ -74,7 +87,7 @@ struct SourcesView: View {
                 if searching {
                     search
                 } else {
-                    List(selection: $scriptID) {
+                    List(selection: Binding { scriptID } set: { scriptID = $0 }) {
                         ForEach(SourceNode.outline(scripts)) { site in
                             row(site)
                         }

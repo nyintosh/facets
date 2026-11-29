@@ -118,6 +118,11 @@ final class Facets {
     var consoles: [Pane.ID: [ConsoleEntry]] = [:]
     /// Each pane's requests since the site was opened or reloaded.
     var networkLogs: [Pane.ID: NetworkLog] = [:]
+    /// Where each tab is, kept while other tabs show, as in Chrome DevTools: each device's Elements and Sources, and
+    /// the request selected in Network.
+    var elementsPlaces: [Pane.ID: ElementsPlace] = [:]
+    var sourcesPlaces: [Pane.ID: SourcesPlace] = [:]
+    var networkSelection: String?
     /// Keep the console and the requests when a new page opens, as Chrome DevTools' Preserve Log does.
     var preservesLog = false
     /// Every pane loads everything from the network, as Chrome DevTools' Disable Cache does while the tools show.
@@ -489,6 +494,9 @@ final class Facets {
         // The Elements tab asks for the new page's document when it next shows this pane.
         pageCounts[pane, default: 0] += 1
         domTrees[pane] = nil
+        // The old page's elements and scripts are gone; the open folders, named by address, stay.
+        elementsPlaces[pane] = nil
+        sourcesPlaces[pane]?.scriptID = nil
         if !styleChanges.isEmpty {
             applyStyleChanges(to: pane)
         }
@@ -497,6 +505,8 @@ final class Facets {
     /// A pane is gone, with everything the tools kept for it.
     func forgetTools(for pane: Pane.ID) {
         networkLogs[pane] = nil
+        elementsPlaces[pane] = nil
+        sourcesPlaces[pane] = nil
         domTrees[pane] = nil
         styleSheets[pane] = nil
         inspectedDocuments.remove(pane)
