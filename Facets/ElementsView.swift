@@ -89,7 +89,7 @@ struct ElementsView: View {
             }
           }
             SideDivider(width: $stylesWidth, range: Self.stylesWidths, sideLeads: false) { Self.usualStylesWidth }
-            StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, filter: filter)
+            StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, forced: selection.flatMap { forced[$0] } ?? [], filter: filter)
                 .frame(width: stylesWidth)
         }
         // The document is asked for when the tab shows it, and again after the page loads another, once that page
@@ -366,6 +366,8 @@ private struct StylesView: View {
     let node: DOMNode?
     /// A selector for the element itself, for changes to its own style.
     let path: String?
+    /// The states forced on the element: forcing one brings its rules in, so the rules are read again.
+    let forced: Set<String>
     let filter: String
 
     @State private var showsComputed = false
@@ -443,7 +445,7 @@ private struct StylesView: View {
             }
         }
         .background(.background)
-        .task(id: "\(node?.id ?? 0) \(facets.styleChanges.map(\.id))") {
+        .task(id: "\(node?.id ?? 0) \(facets.styleChanges.map(\.id)) \(forced.sorted())") {
             guard let node, node.type == DOMNode.element else {
                 rules = []
                 computed = []
