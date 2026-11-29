@@ -77,6 +77,23 @@ struct PerformanceView: View {
                 }
                 .padding(ToolsDock.inset + 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Each device's calls over time, as Chrome DevTools' flame chart draws them.
+                ForEach(panes.filter { profiles[$0.id]?.spans.isEmpty == false }) { pane in
+                    if let profile = profiles[pane.id] {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(pane.device): calls over time")
+                                .font(.system(size: 11, weight: .semibold))
+                            FlameChart(profile: profile) { entry in
+                                if !entry.url.isEmpty {
+                                    facets.revealSource(entry.url, line: max(entry.line - 1, 0), in: pane.id)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, ToolsDock.inset + 4)
+                        .padding(.bottom, 12)
+                        .containerRelativeFrame(.horizontal, alignment: .leading)
+                    }
+                }
             }
         }
         .overlay {
@@ -210,5 +227,137 @@ struct PerformanceView: View {
                     }
                 }
         }
+    }
+}
+
+/// A recording's calls over time: the outermost on top, what each called under it, as wide as it ran. Pinch or the
+/// buttons zoom in, a drag moves along; a click names a call and a double-click opens it in Sources.
+private struct FlameChart: View {
+    let profile: CPUProfile
+    let open: (CPUProfile.Entry) -> Void
+
+    /// How many times closer than the whole recording, and where the view starts, in milliseconds.
+    @State private var zoom = 1.0
+    @State private var start = 0.0
+    @State private var pinchedFrom: Double?
+    @State private var draggedFrom: Double?
+    @State private var selected: CPUProfile.Span?
+
+    private static let rowHeight: CGFloat = 16
+    /// Deeper calls than this aren't drawn.
+    private static let depthLimit = 30
+    private static let zooms = 1.0...2_000.0
+    private static let colors: [NSColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemTeal, .systemPink, .systemIndigo, .systemBrown]
+
+    var body: some View {
+        let depth = min((profile.spans.map(\.depth).max() ?? 0) + 1, Self.depthLimit)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button("Zoom Out", systemImage: "minus.magnifyingglass") { zoom(by: 0.5) }
+                    .disabled(zoom <= Self.zooms.lowerBound)
+                Button("Zoom In", systemImage: "plus.magnifyingglass") { zoom(by: 2) }
+                    .disabled(zoom >= Self.zooms.upperBound)
+                Button("Zoom to Fit", action: fit)
+                Spacer()
+                if let selected {
+                    Text("\(selected.entry.function)  \(PageTimings.text(selected.end - selected.start, .milliseconds))  \(selected.entry.file.isEmpty ? "" : "\(selected.entry.file):\(selected.entry.line)")")
+                        .font(.system(size: 11, design: .monospaced))
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                }
+            }
+            .labelStyle(.iconOnly)
+            .controlSize(.small)
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let visible = profile.duration / zoom
+                Canvas { context, size in
+                    for span in profile.spans where span.depth < Self.depthLimit && span.end > start && span.start < start + visible {
+                        let x = (span.start - start) / visible * width
+                        let rect = CGRect(x: x, y: CGFloat(span.depth) * Self.rowHeight, width: max((span.end - span.start) / visible * width - 1, 1), height: Self.rowHeight - 1)
+                        let color = Color(nsColor: Self.color(for: span.entry.url))
+                        context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(span == selected ? color : color.opacity(0.75)))
+                        if rect.width > 30 {
+                            var label = context
+                            label.clip(to: Path(rect.insetBy(dx: 3, dy: 0)))
+                            label.draw(Text(span.entry.function).font(.system(size: 10)).foregroundStyle(.white), at: CGPoint(x: rect.minX + 3, y: rect.midY), anchor: .leading)
+                        }
+                    }
+                }
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { drag in
+                            let from = draggedFrom ?? start
+                            draggedFrom = from
+                            start = clamped(from - drag.translation.width / width * visible, visible: visible)
+                        }
+                        .onEnded { _ in draggedFrom = nil }
+                )
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { pinch in
+                            let from = pinchedFrom ?? zoom
+                            pinchedFrom = from
+                            setZoom(from * pinch.magnification)
+                        }
+                        .onEnded { _ in pinchedFrom = nil }
+                )
+                .onTapGesture(count: 2) { point in
+                    if let span = span(at: point, width: width) {
+                        open(span.entry)
+                    }
+                }
+                .onTapGesture { point in
+                    selected = span(at: point, width: width)
+                }
+            }
+            .frame(height: CGFloat(depth) * Self.rowHeight)
+            HStack {
+                Text(PageTimings.text(start, .milliseconds))
+                Spacer()
+                Text(PageTimings.text(start + profile.duration / zoom, .milliseconds))
+            }
+            .font(.system(size: 10))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
+        .onAppear(perform: fit)
+    }
+
+    /// Shows the stretch where script ran, with a little room either side, as a recording is mostly waiting.
+    private func fit() {
+        guard let first = profile.spans.map(\.start).min(), let last = profile.spans.map(\.end).max(), profile.duration > 0 else { return }
+        let room = (last - first) * 0.05
+        zoom = min(max(profile.duration / max(last - first + room * 2, 0.001), Self.zooms.lowerBound), Self.zooms.upperBound)
+        start = clamped(first - room, visible: profile.duration / zoom)
+    }
+
+    private func span(at point: CGPoint, width: CGFloat) -> CPUProfile.Span? {
+        let visible = profile.duration / zoom
+        let time = start + point.x / width * visible
+        let depth = Int(point.y / Self.rowHeight)
+        return profile.spans.first { $0.depth == depth && $0.start <= time && time <= $0.end }
+    }
+
+    /// Zooms about the middle of what shows.
+    private func zoom(by factor: Double) {
+        setZoom(zoom * factor)
+    }
+
+    private func setZoom(_ new: Double) {
+        let middle = start + profile.duration / zoom / 2
+        zoom = min(max(new, Self.zooms.lowerBound), Self.zooms.upperBound)
+        let visible = profile.duration / zoom
+        start = clamped(middle - visible / 2, visible: visible)
+    }
+
+    private func clamped(_ value: Double, visible: Double) -> Double {
+        min(max(value, 0), max(profile.duration - visible, 0))
+    }
+
+    /// The same colour for every call from the same script, as browsers' flame charts give.
+    private static func color(for url: String) -> NSColor {
+        colors[url.unicodeScalars.reduce(0) { ($0 &+ Int($1.value)) % colors.count }]
     }
 }

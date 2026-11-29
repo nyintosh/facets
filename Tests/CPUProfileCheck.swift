@@ -30,7 +30,17 @@ struct CPUProfileCheck {
         check(webKit.entries.map(\.function) == ["sortRows", "compare"], "the innermost call of each sample gets the time; a sample that passes through the function left out gets none")
         check(abs(webKit.entries[0].time - 3) < 0.001 && abs(webKit.total - 4) < 0.001, "each sample counts for the pace samples are taken at")
         check(CPUProfile(chromium: nil, leavingOut: "counter").entries.isEmpty && CPUProfile(webKit: nil, leavingOut: "counter").total == 0, "no result, an empty profile")
+        // The flame chart's calls.
+        check(chromium.spans.map { "\($0.entry.function)@\($0.depth) \($0.start)-\($0.end)" } == ["sortRows@0 5.0-8.0", "(anonymous)@0 8.0-8.5", "sortRows@0 8.5-10.0"], "samples of the same call join; another call, or waiting, ends it")
+        check(chromium.duration == 20.5, "the chart runs from the first sample to the last")
+        check(webKit.spans.map { "\($0.entry.function)@\($0.depth)" } == ["render@0", "sortRows@1", "compare@1", "render@0", "sortRows@1"], "the outermost call is at the top; a gap between samples ends a call")
+        let nested = CPUProfile.spans([(0, 1, [entry("a"), entry("b")]), (1, 1, [entry("a"), entry("c")]), (2, 1, [entry("a")])])
+        check(nested.map { "\($0.entry.function) \($0.start)-\($0.end)" } == ["a 0.0-3.0", "b 0.0-1.0", "c 1.0-2.0"], "an outer call goes on while what it calls changes")
         print("CPU profile checks passed.")
+    }
+
+    static func entry(_ name: String) -> CPUProfile.Entry {
+        CPUProfile.Entry(function: name, url: "", line: 0, time: 0)
     }
 
     static func check(_ condition: Bool, _ what: String) {
