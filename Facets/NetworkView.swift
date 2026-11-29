@@ -384,7 +384,7 @@ private struct NetworkDetail: View {
                         Text(Self.isJSON(text: body) ? "Request Payload" : "Form Data")
                             .font(.system(size: 11, weight: .semibold))
                         // JSON reads best as a tree; a form as its fields; anything else as it was sent.
-                        if let json = try? JSONSerialization.jsonObject(with: Data(body.utf8), options: .fragmentsAllowed) {
+                        if let json = JSONValue(body) {
                             JSONTree(value: json)
                         } else if let fields = URLComponents(string: "?" + body)?.queryItems, !fields.isEmpty, !body.contains("\n") {
                             section("Form Fields", fields.map { ($0.name, $0.value ?? "") })
@@ -447,7 +447,7 @@ private struct NetworkDetail: View {
         case .text(let text):
             if text.isEmpty {
                 message("The response is empty.")
-            } else if Self.isJSON(request), let json = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed) {
+            } else if Self.isJSON(request), let json = JSONValue(text) {
                 ScrollView([.vertical, .horizontal]) {
                     JSONTree(value: json)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -507,7 +507,7 @@ private struct NetworkDetail: View {
     }
 
     private static func isJSON(text: String) -> Bool {
-        (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed)) != nil
+        JSONValue(text) != nil
     }
 
     /// A font's bytes as a font to draw with, or nil if they aren't one.
@@ -616,12 +616,12 @@ private struct NetworkDetail: View {
 /// JSON as an outline, as Chrome DevTools previews it: objects and arrays open and shut, each value coloured by its
 /// kind.
 private struct JSONTree: View {
-    let value: Any
+    let value: JSONValue
     var name: String?
     /// The outermost object or array starts open, as in Chrome DevTools; the ones inside start shut.
     @State private var open: Bool
 
-    init(value: Any, name: String? = nil) {
+    init(value: JSONValue, name: String? = nil) {
         self.value = value
         self.name = name
         _open = State(initialValue: name == nil)
@@ -629,15 +629,16 @@ private struct JSONTree: View {
 
     var body: some View {
         Group {
-            if let object = value as? [String: Any] {
+            switch value {
+            case .object(let members):
                 DisclosureGroup(isExpanded: $open) {
-                    ForEach(object.keys.sorted(), id: \.self) { key in
-                        JSONTree(value: object[key] as Any, name: key)
+                    ForEach(Array(members.enumerated()), id: \.offset) { _, member in
+                        JSONTree(value: member.value, name: member.key)
                     }
                 } label: {
-                    label(Text("{…} \(object.count) \(object.count == 1 ? "key" : "keys")").foregroundStyle(.secondary))
+                    label(Text("{…} \(members.count) \(members.count == 1 ? "key" : "keys")").foregroundStyle(.secondary))
                 }
-            } else if let array = value as? [Any] {
+            case .array(let array):
                 DisclosureGroup(isExpanded: $open) {
                     ForEach(Array(array.enumerated()), id: \.offset) { index, item in
                         JSONTree(value: item, name: "\(index)")
@@ -645,7 +646,7 @@ private struct JSONTree: View {
                 } label: {
                     label(Text("Array(\(array.count))").foregroundStyle(.secondary))
                 }
-            } else {
+            default:
                 // A disclosure group centres what it holds; a plain value sits under its siblings' names.
                 label(Self.leaf(value))
                     .padding(.leading, 13)
@@ -661,15 +662,12 @@ private struct JSONTree: View {
     }
 
     /// A plain value in the colour its kind has in code: text red, numbers and truth values blue, null grey.
-    private static func leaf(_ value: Any) -> Text {
+    private static func leaf(_ value: JSONValue) -> Text {
         switch value {
-        case let text as String:
-            return Text("\"\(text)\"").foregroundStyle(SourceText.Kind.string.color)
-        case let number as NSNumber:
-            let isBool = CFGetTypeID(number) == CFBooleanGetTypeID()
-            return Text(isBool ? (number.boolValue ? "true" : "false") : number.stringValue).foregroundStyle(SourceText.Kind.number.color)
-        default:
-            return Text("null").foregroundStyle(.secondary)
+        case .string(let text): Text("\"\(text)\"").foregroundStyle(SourceText.Kind.string.color)
+        case .number(let number): Text(number).foregroundStyle(SourceText.Kind.number.color)
+        case .bool(let truth): Text(truth ? "true" : "false").foregroundStyle(SourceText.Kind.number.color)
+        default: Text("null").foregroundStyle(.secondary)
         }
     }
 }

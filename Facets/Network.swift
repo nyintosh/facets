@@ -288,3 +288,145 @@ struct NetworkLog {
         return devices.filter { $0.value.count < logs.count }
     }
 }
+
+/// A JSON value with an object's members in the order they were written, as Chrome DevTools shows them;
+/// `JSONSerialization` gives objects as dictionaries, which lose that order.
+nonisolated indirect enum JSONValue: Equatable, Sendable {
+    struct Member: Equatable, Sendable {
+        var key: String
+        var value: JSONValue
+    }
+
+    case object([Member])
+    case array([JSONValue])
+    case string(String)
+    /// A number as written.
+    case number(String)
+    case bool(Bool)
+    case null
+
+    /// The value the text holds, or nil when it isn't JSON.
+    init?(_ text: String) {
+        var reader = Reader(bytes: Array(text.utf8))
+        guard let value = reader.value(), reader.atEnd() else { return nil }
+        self = value
+    }
+
+    private struct Reader {
+        let bytes: [UInt8]
+        var at = 0
+
+        mutating func value() -> JSONValue? {
+            skipSpace()
+            guard at < bytes.count else { return nil }
+            switch bytes[at] {
+            case UInt8(ascii: "{"):
+                at += 1
+                var members: [Member] = []
+                skipSpace()
+                if take("}") { return .object(members) }
+                repeat {
+                    skipSpace()
+                    guard let key = string() else { return nil }
+                    skipSpace()
+                    guard take(":"), let value = value() else { return nil }
+                    members.append(Member(key: key, value: value))
+                    skipSpace()
+                } while take(",")
+                return take("}") ? .object(members) : nil
+            case UInt8(ascii: "["):
+                at += 1
+                var items: [JSONValue] = []
+                skipSpace()
+                if take("]") { return .array(items) }
+                repeat {
+                    guard let item = value() else { return nil }
+                    items.append(item)
+                    skipSpace()
+                } while take(",")
+                return take("]") ? .array(items) : nil
+            case UInt8(ascii: "\""):
+                return string().map { .string($0) }
+            case UInt8(ascii: "t"):
+                return word("true") ? .bool(true) : nil
+            case UInt8(ascii: "f"):
+                return word("false") ? .bool(false) : nil
+            case UInt8(ascii: "n"):
+                return word("null") ? .null : nil
+            default:
+                let start = at
+                while at < bytes.count, "+-0123456789.eE".utf8.contains(bytes[at]) {
+                    at += 1
+                }
+                let number = String(decoding: bytes[start..<at], as: UTF8.self)
+                return Double(number) == nil ? nil : .number(number)
+            }
+        }
+
+        /// A quoted string with its escapes read, `\u` pairs for characters beyond the basic plane included.
+        mutating func string() -> String? {
+            guard take("\"") else { return nil }
+            var units: [UInt16] = []
+            var plain: [UInt8] = []
+            var text = ""
+            func flush() {
+                text += String(decoding: plain, as: UTF8.self)
+                plain = []
+                text += String(decoding: units, as: UTF16.self)
+                units = []
+            }
+            while at < bytes.count {
+                let byte = bytes[at]
+                at += 1
+                if byte == UInt8(ascii: "\"") {
+                    flush()
+                    return text
+                }
+                guard byte == UInt8(ascii: "\\") else {
+                    if !units.isEmpty { flush() }
+                    plain.append(byte)
+                    continue
+                }
+                guard at < bytes.count else { return nil }
+                let escaped = bytes[at]
+                at += 1
+                if escaped == UInt8(ascii: "u") {
+                    guard at + 4 <= bytes.count, let unit = UInt16(String(decoding: bytes[at..<at + 4], as: UTF8.self), radix: 16) else { return nil }
+                    at += 4
+                    if !plain.isEmpty { flush() }
+                    units.append(unit)
+                    continue
+                }
+                let replacements: [UInt8: String] = [UInt8(ascii: "\""): "\"", UInt8(ascii: "\\"): "\\", UInt8(ascii: "/"): "/", UInt8(ascii: "b"): "\u{8}", UInt8(ascii: "f"): "\u{C}", UInt8(ascii: "n"): "\n", UInt8(ascii: "r"): "\r", UInt8(ascii: "t"): "\t"]
+                guard let replacement = replacements[escaped] else { return nil }
+                flush()
+                text += replacement
+            }
+            return nil
+        }
+
+        mutating func take(_ character: Character) -> Bool {
+            guard at < bytes.count, bytes[at] == character.asciiValue else { return false }
+            at += 1
+            return true
+        }
+
+        mutating func word(_ word: String) -> Bool {
+            let letters = Array(word.utf8)
+            guard bytes.count - at >= letters.count, Array(bytes[at..<at + letters.count]) == letters else { return false }
+            at += letters.count
+            return true
+        }
+
+        mutating func skipSpace() {
+            while at < bytes.count, [0x20, 0x09, 0x0A, 0x0D].contains(bytes[at]) {
+                at += 1
+            }
+        }
+
+        mutating func atEnd() -> Bool {
+            skipSpace()
+            return at == bytes.count
+        }
+    }
+}

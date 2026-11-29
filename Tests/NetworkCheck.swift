@@ -71,6 +71,11 @@ struct NetworkCheck {
         extra.apply("Network.responseReceivedExtraInfo", ["requestId": "e", "headers": ["Content-Type": "application/json", "Set-Cookie": "cart=7; Path=/"]])
         check(extra.requests[0].requestHeaders == ["Accept": "*/*", "Cookie": "sid=abc"] && extra.requests[0].sentCookies.map(\.name) == ["sid"], "extra request headers that came first are added")
         check(extra.requests[0].setCookies.map(\.name) == ["cart"], "extra response headers that came after are added")
+        // JSON keeps its members in the order written.
+        let json = JSONValue(#"{"zeta": 1, "alpha": [true, null, -2.5e3], "mid": {"b": "x\"y\u00e9\ud83d\ude00", "a": {}}}"#)
+        check(json == .object([.init(key: "zeta", value: .number("1")), .init(key: "alpha", value: .array([.bool(true), .null, .number("-2.5e3")])), .init(key: "mid", value: .object([.init(key: "b", value: .string("x\"yé😀")), .init(key: "a", value: .object([]))]))]), "members keep their order; escapes and pairs are read")
+        check(JSONValue("[1, 2") == nil && JSONValue("{\"a\" 1}") == nil && JSONValue("1 2") == nil && JSONValue("nul") == nil, "what isn't JSON gives nothing")
+        check(JSONValue(" \"text\" ") == .string("text") && JSONValue("[]") == .array([]), "a lone value or an empty list is JSON")
         print("Network checks passed.")
     }
 
