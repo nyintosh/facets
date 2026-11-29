@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
-    <img src="docs/images/window-light.png" width="1000" alt="Facets showing one page on an iPhone, an iPad, an Android phone and a MacBook, side by side">
+    <img src="docs/images/window-light.png" width="1000" alt="Facets showing one page on an iPhone and an iPad in Safari and an Android phone and a MacBook in Chrome, side by side, with the developer tools open on the page's heading">
   </picture>
 </p>
 
@@ -35,16 +35,16 @@ Each page is drawn by the engine that draws it on the real device: WebKit for Sa
 - **Open in Simulator.** An iPhone or iPad opens in Xcode's iOS Simulator, in real Mobile Safari, on the same page, and follows the page as you browse.
 - **Rotate and fold.** Turn a phone or tablet to landscape, and open or close a foldable.
 - **Developer tools for every device at once.** The tools docked at the bottom (⌥⌘I) work on one device or all of them, in both engines:
-  - **Elements:** the document as an outline, the element under the pointer highlighted on the page, its rules and computed styles. Change a value and it applies on every device.
-  - **Console:** each device's logs, warnings and errors, and a prompt that runs JavaScript in one device or all. A red count on a device's bar shows its errors.
-  - **Network:** every request with its status, size, timing, headers and response, with a mark on requests only some devices make.
-  - **Application:** local storage, session storage and cookies, to read, change and remove.
-  - **Sources:** scripts and a debugger. A breakpoint is set on every device; the one that stops shows its line, call stack and variables.
-  - **Performance:** how the page loaded on each device, side by side.
+  - **Elements:** the document as an outline, the element under the pointer highlighted on the page, its rules, inherited styles, computed styles and box model. Change a value, add a property or turn one off and it applies on every device; copy the changes as CSS. Force `:hover` and other states, copy an element or its selector, scroll to it, hide it or delete it.
+  - **Console:** each device's logs, warnings and errors by level, repeats counted, each with a link to its line in Sources. Logged objects open as trees. A prompt runs JavaScript in one device or all, with its history on the arrow keys. Preserve Log keeps it across pages. A red count on a device's bar shows its errors.
+  - **Network:** every request with its status, size and timing, sortable, with a mark on requests only some devices make. A request's headers, payload, preview, response, timing and cookies; copy it as cURL. Disable Cache for every device.
+  - **Application:** local storage, session storage, cookies and IndexedDB, to read, add, change and remove, and Clear Site Data.
+  - **Sources:** scripts by site and folder, pretty-printed, searchable, with a debugger. A breakpoint, plain or conditional, is set on every device; the one that stops shows its line, call stack and variables, and its values on hover.
+  - **Performance:** how the page loaded on each device, side by side. Record to see where each device's time went, its frames, its slowest functions and a flame chart of its calls.
   - **Audits:** accessibility rules the page breaks, by axe-core, with the devices that break each.
 - **The engines' own tools too.** A button in the tools opens Chrome DevTools or Web Inspector for a device, for anything Facets' own don't do.
 - **Screenshots.** One device or all of them, the part in view or the full page, at the device's real pixel size, copied or saved.
-- **Conditions.** Light or dark, reduced motion, and a slow or missing network, for every device at once.
+- **Conditions.** Light or dark, reduced motion, a slow or missing network, and a place (its language, time zone and location), for every device at once.
 - **Compare.** Two devices, or one device before and after a change: as a swipe, side by side, or with every changed pixel marked.
 - **History.** Recent pages in the History menu, suggestions as you type, and a searchable History window.
 - **Every device fits.** Zoom to Fit shows every page at one shared size, so all of them fit in the window; Arrange Panes packs them tightly. Drag a device by the tab on its bar to move it.
@@ -69,7 +69,7 @@ Open in Simulator needs Xcode's iOS simulators. [docs/development.md](docs/devel
 - Firefox is offered on iPhone, where it uses WebKit. Firefox on Mac, Windows and Android isn't available yet.
 - An unfolded foldable is one flat screen; the fold's viewport segments aren't emulated.
 - Sync Scrolling follows the page's main scroll, not scrollable areas inside it.
-- The developer tools reach WebKit pages through WebKit's own Web Inspector, kept hidden, which is not a public interface; a macOS update can break them until Facets catches up. Offline can't be set for WebKit devices.
+- The developer tools reach WebKit pages through WebKit's own Web Inspector, kept hidden, which is not a public interface; a macOS update can break them until Facets catches up. Offline and a place can't be set for WebKit devices.
 
 ## License
 
