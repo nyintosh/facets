@@ -27,6 +27,7 @@ struct SourcesView: View {
     @State private var condition = ""
     /// Searching inside every script, as Chrome DevTools' Search does: the text, and the lines found, by script.
     @State private var searching = false
+    @FocusState private var searchFocused: Bool
     @State private var query = ""
     @State private var found: [Found] = []
     @State private var searchedFor: String?
@@ -413,8 +414,11 @@ struct SourcesView: View {
             TextField("Search in All Scripts", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
+                .focused($searchFocused)
                 .onSubmit(runSearch)
                 .padding(ToolsDock.inset)
+                // Opened, the search is ready to type into, once the click that opened it has finished.
+                .onAppear { DispatchQueue.main.async { searchFocused = true } }
             List {
                 ForEach(Dictionary(grouping: found, by: \.script.id).sorted { $0.key < $1.key }, id: \.key) { _, lines in
                     Section(lines[0].script.url.split(separator: "/").last.map(String.init) ?? lines[0].script.url) {
