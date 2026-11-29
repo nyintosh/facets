@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  macOS 26 or later · Free and open source
+  <a href="https://github.com/nyintosh/facets/releases/latest"><b>Download the latest release</b></a>
+  · macOS 26 or later · Free and open source
 </p>
 
 ---
