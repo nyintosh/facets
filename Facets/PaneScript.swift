@@ -13,7 +13,18 @@ enum PaneScript {
     static let touchCursorAddress = "data:image/svg+xml," + touchCircle
 
     static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true)
-    static let chromium = source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false)
+    static let chromium = marked(source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false), as: "page")
+
+    /// The addresses the app's own code in a page has, so a recording of the page's script leaves it out: WebKit gives
+    /// every user script its own `user-script:` address; Chromium takes the address the script names (`marked`).
+    /// The Sources list shows only web and file addresses, so it lists neither.
+    static let appSources = ["user-script:", sourceScheme]
+    private static let sourceScheme = "facets:"
+
+    /// The app's script, named as the app's own for Chromium (`//# sourceURL`; WebKit ignores it).
+    static func marked(_ source: String, as name: String) -> String {
+        source + "\n//# sourceURL=\(sourceScheme)\(name)"
+    }
 
     /// Runs `code` in the page and returns its value as text, for the console's prompt in a WebKit pane.
     static let run = "const value = (0, eval)(code); return { text: (window.__facetsFormat ?? String)(value), kept: window.__facetsKeep?.(value) ?? null }"
@@ -193,6 +204,19 @@ enum PaneScript {
         (() => {
           if (window.__facetsScrollTo) return;
           const post = message => { try { \(post) } catch {} };
+          // A recording's frame counter (PageTimeline): it lives here, in the app's own script, so the recording
+          // leaves its time out as the app's.
+          window.__facetsCountFrames = () => {
+            window.__facetsFrames = { count: -1, longest: 0, last: performance.now() };
+            (function frame(now) {
+              const frames = window.__facetsFrames;
+              if (!frames) return;
+              frames.count += 1;
+              frames.longest = Math.max(frames.longest, now - frames.last);
+              frames.last = now;
+              requestAnimationFrame(frame);
+            })(performance.now());
+          };
           // Objects read as Chromium's console shows them: their first five fields, then "…".
           const short = value => typeof value === 'string' ? JSON.stringify(value)
             : value && typeof value === 'object' ? (Array.isArray(value) ? `Array(${value.length})` : 'Object') : String(value);

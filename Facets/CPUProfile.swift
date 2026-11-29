@@ -40,9 +40,10 @@ struct CPUProfile: Equatable {
     static let limit = 15
 
     /// From the result of Chromium's `Profiler.stop`: a tree of calls, and which call each sample was in with the
-    /// microseconds since the sample before. Time in the function named `leftOut`, and in what it called, isn't the
-    /// page's: it's the app's own code in the page.
-    init(chromium result: [String: Any]?, leavingOut leftOut: String) {
+    /// microseconds since the sample before. A sample in code whose address starts with one of `appSources`, or in
+    /// built-in code that code called, isn't the page's: it's the app's own code in the page.
+    init(chromium result: [String: Any]?, leavingOut appSources: [String]) {
+        func isApps(_ url: String) -> Bool { appSources.contains { url.hasPrefix($0) } }
         let profile = result?["profile"] as? [String: Any]
         var frames: [Int: Entry] = [:]
         var callers: [Int: Int] = [:]
@@ -56,10 +57,11 @@ struct CPUProfile: Equatable {
         }
         let samples = (profile?["samples"] as? [NSNumber] ?? []).map(\.intValue)
         let deltas = (profile?["timeDeltas"] as? [NSNumber] ?? []).map(\.doubleValue)
+        // Built-in code has no address and counts for the code that called it.
         func isLeftOut(_ call: Int) -> Bool {
             var call: Int? = call
-            while let at = call {
-                if frames[at]?.function == leftOut { return true }
+            while let at = call, let frame = frames[at] {
+                if !frame.url.isEmpty { return isApps(frame.url) }
                 call = callers[at]
             }
             return false
@@ -71,7 +73,10 @@ struct CPUProfile: Equatable {
             var stack: [Entry] = []
             var call: Int? = sample
             while let at = call, let frame = frames[at], frame.function != "(root)" {
-                stack.insert(frame, at: 0)
+                // The app's own calls on the way to the page's are left out of the stack.
+                if !isApps(frame.url) {
+                    stack.insert(frame, at: 0)
+                }
                 call = callers[at]
             }
             let waiting = ["(idle)", "(program)"].contains(stack.last?.function ?? "(idle)")
@@ -91,16 +96,24 @@ struct CPUProfile: Equatable {
     }
 
     /// From WebKit's `ScriptProfiler.trackingComplete` event: stack traces taken at a steady pace while script ran,
-    /// each with its innermost call first. A trace that passes through the function named `leftOut` isn't the page's.
-    init(webKit params: [String: Any]?, leavingOut leftOut: String) {
+    /// each with its innermost call first. A trace in code whose address starts with one of `appSources`, or in
+    /// built-in code that code called, isn't the page's; nor is one of built-in code alone, as the app's frame counter
+    /// gives (`requestAnimationFrame` with nothing of the page's above it).
+    init(webKit params: [String: Any]?, leavingOut appSources: [String]) {
+        func isApps(_ url: String) -> Bool { appSources.contains { url.hasPrefix($0) } }
         let traces = (params?["samples"] as? [String: Any])?["stackTraces"] as? [[String: Any]] ?? []
         let stamps = traces.compactMap { ($0["timestamp"] as? NSNumber)?.doubleValue }
         // Seconds between samples, from the closest pair: gaps where no script ran are longer.
         let pace = zip(stamps, stamps.dropFirst()).map { $1 - $0 }.filter { $0 > 0 }.min() ?? 0.001
         let first = stamps.first ?? 0
+        // Built-in code has no address and counts for the code that called it.
+        func isLeftOut(_ calls: [[String: Any]]) -> Bool {
+            guard let url = calls.lazy.compactMap({ $0["url"] as? String }).first(where: { !$0.isEmpty }) else { return true }
+            return isApps(url)
+        }
         let timed = traces.map { trace in
             let calls = trace["stackFrames"] as? [[String: Any]] ?? []
-            let stack: [Entry] = calls.contains { $0["name"] as? String == leftOut } ? [] : calls.reversed().map { frame in
+            let stack: [Entry] = isLeftOut(calls) ? [] : calls.reversed().filter { !isApps($0["url"] as? String ?? "") }.map { frame in
                 let name = frame["name"] as? String ?? ""
                 return Entry(function: name.isEmpty ? "(anonymous)" : name, url: frame["url"] as? String ?? "", line: (frame["line"] as? NSNumber)?.intValue ?? 0, time: 0)
             }
@@ -109,7 +122,7 @@ struct CPUProfile: Equatable {
         var times: [String: Entry] = [:]
         for trace in traces {
             let calls = trace["stackFrames"] as? [[String: Any]] ?? []
-            guard let frame = calls.first, !calls.contains(where: { $0["name"] as? String == leftOut }) else { continue }
+            guard let frame = calls.first, !isLeftOut(calls) else { continue }
             let name = frame["name"] as? String ?? ""
             var entry = Entry(function: name.isEmpty ? "(anonymous)" : name, url: frame["url"] as? String ?? "", line: (frame["line"] as? NSNumber)?.intValue ?? 0, time: 0)
             entry.time = (times[entry.id]?.time ?? 0) + pace * 1000

@@ -26,21 +26,9 @@ struct PageTimeline: Equatable {
     // MARK: - Frames
 
     /// Neither engine says here when frames were drawn, so a page counts its own while it's recorded: this
-    /// JavaScript starts the count, on the page's animation frames.
-    static let frameCounter = """
-    window.__facetsFrames = { count: -1, longest: 0, last: performance.now() };
-    (function \(frameCounterName)(now) {
-      const frames = window.__facetsFrames;
-      if (!frames) return;
-      frames.count += 1;
-      frames.longest = Math.max(frames.longest, now - frames.last);
-      frames.last = now;
-      requestAnimationFrame(\(frameCounterName));
-    })(performance.now());
-    0
-    """
-    /// The counting function's name, by which a recording of the page's script leaves it out.
-    static let frameCounterName = "facetsFrameCounter"
+    /// JavaScript starts the count, on the page's animation frames, with the counter every page has from the app's
+    /// page script.
+    static let frameCounter = "window.__facetsCountFrames?.(); 0"
     /// JavaScript that ends the count and gives it as JSON text: the frames, and the longest gap in milliseconds.
     static let frameCount = """
     (() => { const frames = window.__facetsFrames; window.__facetsFrames = undefined; return JSON.stringify(frames ? [frames.count, frames.longest] : [0, 0]); })()

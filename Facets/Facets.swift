@@ -376,7 +376,7 @@ final class Facets {
                 }
             }
         } else if method == "ScriptProfiler.trackingComplete" {
-            profileReplies.removeValue(forKey: pane)?(CPUProfile(webKit: params, leavingOut: PageTimeline.frameCounterName))
+            profileReplies.removeValue(forKey: pane)?(CPUProfile(webKit: params, leavingOut: PaneScript.appSources))
         } else if method == "Timeline.eventRecorded", profiling.contains(pane), let record = params["record"] as? [String: Any] {
             timelines[pane, default: PageTimeline()].add(webKit: record)
         } else if method == "Overlay.inspectNodeRequested", let node = params["backendNodeId"] {
@@ -645,7 +645,7 @@ final class Facets {
     func stopRecording(_ pane: Pane.ID, profile: @escaping (CPUProfile) -> Void, timeline: @escaping (PageTimeline) -> Void) {
         if chromiumViews[pane] != nil {
             profiling.remove(pane)
-            inspector(pane, send: "Profiler.stop") { profile(CPUProfile(chromium: $0, leavingOut: PageTimeline.frameCounterName)) }
+            inspector(pane, send: "Profiler.stop") { profile(CPUProfile(chromium: $0, leavingOut: PaneScript.appSources)) }
             inspector(pane, send: "Performance.getMetrics") { [weak self] metrics in
                 var recorded = PageTimeline(chromium: metrics, since: self?.metricsAtStart.removeValue(forKey: pane))
                 self?.inspector(pane, send: "Performance.disable") { _ in }
