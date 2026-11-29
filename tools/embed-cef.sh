@@ -14,7 +14,8 @@ fi
 rm -rf "$DESTINATION"
 mkdir -p "$(dirname "$DESTINATION")"
 ditto "$SOURCE" "$DESTINATION"
+# The build's own signing flags too, so a release build's secure timestamp reaches CEF as notarization requires.
 for library in "$DESTINATION/Libraries/"*.dylib; do
-  codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$library"
+  codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" ${OTHER_CODE_SIGN_FLAGS:-} "$library"
 done
-codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$DESTINATION"
+codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" ${OTHER_CODE_SIGN_FLAGS:-} "$DESTINATION"

@@ -49,3 +49,18 @@ WebKit gives apps no public inspector protocol. Its private inspector object (`_
 Two things to know about the hidden frontend. With an inspector connected, WebKit holds each page a view navigates to until the frontend has set it up. And WebKit suspends the frontend's page, since nothing shows it; messages from the inspected page don't wake it, only a call into it does. So `WebKitInspector` calls into it at a steady pace while connected; without that, a pane's second site never loads.
 
 And Web Inspector opens its window by itself in two cases. Its frontend brings the window forward when the page stops at a breakpoint, so `WebKitInspector` lets that call through only while the frontend's page is shown. WebKit itself brings it forward when an element is picked with `DOM.setInspectModeEnabled`, and nothing stops that, so a WebKit page is picked from by a script instead (`PaneScript.pick`).
+
+## Release
+
+A release is built with the Developer ID certificate, a secure timestamp and no debugging entitlement, so Apple's notary service accepts it:
+
+```sh
+xcodebuild -project Facets.xcodeproj -scheme Facets -configuration Release -derivedDataPath build \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=BC8RBD2A8Y \
+  OTHER_CODE_SIGN_FLAGS=--timestamp CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build
+ditto -c -k --keepParent build/Build/Products/Release/Facets.app build/release/Facets.zip
+xcrun notarytool submit build/release/Facets.zip --keychain-profile facets --wait
+xcrun stapler staple build/Build/Products/Release/Facets.app
+```
+
+The app and its Chromium helpers run with the hardened runtime; the helpers have JIT (`FacetsHelper/FacetsHelper.entitlements`), which Chromium's JavaScript engine needs. `tools/embed-cef.sh` signs CEF with the build's own signing flags, so the timestamp reaches it too. The notary profile is stored once in the keychain with `xcrun notarytool store-credentials facets`.
