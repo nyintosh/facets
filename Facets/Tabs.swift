@@ -93,6 +93,9 @@ final class Tabs {
     func register(_ facets: Facets, in window: NSWindow) {
         guard windows[facets.id] !== window else { return }
         windows[facets.id] = window
+        // Facets reopens its tabs itself. Window state AppKit kept, after a crash say, would make SwiftUI skip the
+        // first window at launch while restoring none.
+        window.isRestorable = false
         if let before = joins.removeValue(forKey: facets.id), let beforeWindow = windows[before], beforeWindow !== window {
             beforeWindow.addTabbedWindow(window, ordered: .above)
             window.makeKeyAndOrderFront(nil)
@@ -236,6 +239,8 @@ struct DetachedTools: View {
             ToolsDock()
                 .environment(facets)
                 .navigationTitle(facets.siteName.map { "Developer Tools — \($0)" } ?? "Developer Tools")
+                // As for tabs: no AppKit window state, which would keep SwiftUI from opening a window at launch.
+                .background(WindowReader { $0.isRestorable = false })
                 .onDisappear {
                     // Closed by the person, not by Facets hiding them, moving them back or quitting.
                     if !Tabs.shared.quitting, Tabs.shared.open[id] != nil, facets.showsTools, placement == .detached {
