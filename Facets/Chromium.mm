@@ -448,6 +448,7 @@ class Client : public CefClient,
     double _progress;
     /// Whether a site has replaced the blank page the browser starts on.
     BOOL _leftStartPage;
+    id _occlusionObserver;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -465,6 +466,7 @@ class Client : public CefClient,
 // The browser's view goes in this one, so it's made once this view is in a window.
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [self watchWindowVisibility];
     if (!self.window || _client || _closed || !running) {
         return;
     }
@@ -691,8 +693,38 @@ class Client : public CefClient,
     [self showDevToolsAt:CefPoint()];
 }
 
+// A window that becomes a tab (a new tab, or one moved between windows) is hidden for a moment on the way, and
+// Chromium keeps the page hidden after it shows again: it draws nothing and holds back input. Hiding and showing its
+// view again, once the window is on screen, makes Chromium show the page.
+- (void)watchWindowVisibility {
+    if (_occlusionObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:_occlusionObserver];
+        _occlusionObserver = nil;
+    }
+    if (!self.window) {
+        return;
+    }
+    __weak ChromiumView *weakSelf = self;
+    _occlusionObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidChangeOcclusionStateNotification object:self.window queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+        [weakSelf windowVisibilityChanged];
+    }];
+}
+
+- (void)windowVisibilityChanged {
+    NSView *browserView = _browserView;
+    if (!browserView || !(self.window.occlusionState & NSWindowOcclusionStateVisible)) {
+        return;
+    }
+    browserView.hidden = YES;
+    browserView.hidden = NO;
+}
+
 - (void)close {
     _closed = YES;
+    if (_occlusionObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:_occlusionObserver];
+        _occlusionObserver = nil;
+    }
     if (_browser) {
         _browser->GetHost()->CloseBrowser(true);
     }
