@@ -125,12 +125,13 @@ enum MCPTools {
             "device": property("string", "The device's name, as list_tabs shows it."),
             "tab": tab,
         ], required: ["device"]),
-        tool("set_device", "Changes a device in a tab: its screen to any width and height (in CSS pixels, upright), turned to landscape or back, or back to its own screen. The device keeps its browser, pixel ratio, user agent and touch.", [
+        tool("set_device", "Changes a device in a tab: its screen to any width and height (in CSS pixels, upright), turned to landscape or back, a foldable opened or closed, or back to its own screen. The device keeps its browser, pixel ratio, user agent and touch.", [
             "device": property("string", "The device's name, as list_tabs shows it."),
             "width": property("integer", "The screen's width when upright."),
             "height": property("integer", "The screen's height when upright."),
             "landscape": property("boolean", "Turned to landscape (true) or upright (false)."),
-            "reset": property("boolean", "Back to the device's own screen."),
+            "unfolded": property("boolean", "A foldable (Galaxy Z Fold, Pixel 9 Pro Fold, iPhone Duo) opened (true) or closed (false)."),
+            "reset": property("boolean", "Back to the device's own screen, upright and closed."),
             "tab": tab,
         ], required: ["device"]),
         tool("screenshot", "Takes a PNG screenshot of the page on each device, at the device's real pixel size: the part in view, the whole page, one element, or a region of the view. Returns the images, or with save_to only the files' paths.", [
@@ -384,6 +385,11 @@ enum MCPTools {
             if arguments["reset"] as? Bool == true {
                 facets.panes[index].customScreen = nil
                 facets.panes[index].landscape = false
+                facets.panes[index].unfolded = false
+            }
+            if let unfolded = arguments["unfolded"] as? Bool {
+                guard Device.named(deviceName)?.unfolded != nil else { return failure("\(deviceName) doesn’t fold.") }
+                facets.panes[index].unfolded = unfolded
             }
             let width = arguments["width"] as? Int, height = arguments["height"] as? Int
             if width != nil || height != nil {
@@ -398,7 +404,7 @@ enum MCPTools {
             try? await Task.sleep(for: quiet)
             let screen = facets.panes[index].screen
             let pane = facets.panes[index]
-            return text("\(deviceName) now has a \(Int(screen.width)) × \(Int(screen.height)) screen: " + (pane.customScreen == nil ? "its own size" : "a size set here") + (pane.landscape ? ", in landscape." : ", upright."))
+            return text("\(deviceName) now has a \(Int(screen.width)) × \(Int(screen.height)) screen: " + (pane.customScreen == nil ? "its own size" : "a size set here") + (pane.unfolded ? ", open" : "") + (pane.landscape ? ", in landscape." : ", upright."))
         case "screenshot":
             guard facets.url != nil else { return failure("No page is open; open one first.") }
             let clip = arguments["clip"] as? [String: Double]
