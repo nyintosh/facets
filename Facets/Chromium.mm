@@ -454,7 +454,11 @@ class Client : public CefClient,
     NSMutableArray<NSData *> *_pendingMessages;
     NSMutableDictionary<NSNumber *, void (^)(BOOL, NSString *)> *_replies;
     int _lastMessageID;
-    int _awaitedReplies;
+    /// The set-up commands (emulation, the page script, network settings) Chromium hasn't answered yet, by id, and
+    /// the last id sent when a site was asked for: the site loads once every set-up command up to then is answered.
+    /// Input and scripts don't count: Chromium answers input only once the page has handled it, sometimes never.
+    NSMutableIndexSet *_unansweredSetup;
+    int _loadAfter;
     NSURL *_pendingURL;
     BOOL _closed;
     BOOL _loading;
@@ -468,6 +472,7 @@ class Client : public CefClient,
     self = [super initWithFrame:frame];
     if (self) {
         _pendingMessages = [NSMutableArray array];
+        _unansweredSetup = [NSMutableIndexSet indexSet];
         _replies = [NSMutableDictionary dictionary];
         // Chromium draws a zoomed page's background at the page's full size; the pane shows only its own part.
         self.wantsLayer = YES;
@@ -530,7 +535,8 @@ class Client : public CefClient,
     }
     _ready = YES;
     for (NSData *message in _pendingMessages) {
-        [self sendDevToolsMessage:message];
+        NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:message options:0 error:nil];
+        [self sendDevToolsMessage:message id:[parsed[@"id"] intValue]];
     }
     [_pendingMessages removeAllObjects];
     [self loadPendingURL];
@@ -608,21 +614,28 @@ class Client : public CefClient,
     }
     NSDictionary *message = @{@"id": @(_lastMessageID), @"method": method, @"params": params};
     NSData *data = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
+    for (NSString *setup in @[@"Emulation.", @"Network.", @"Page.", @"Log.", @"Browser.", @"Runtime.enable", @"Runtime.addBinding"]) {
+        if ([method hasPrefix:setup]) {
+            [_unansweredSetup addIndex:_lastMessageID];
+            break;
+        }
+    }
     if (_ready) {
-        [self sendDevToolsMessage:data];
+        [self sendDevToolsMessage:data id:_lastMessageID];
     } else {
         [_pendingMessages addObject:data];
     }
 }
 
-- (void)sendDevToolsMessage:(NSData *)message {
-    if (_browser && _browser->GetHost()->SendDevToolsMessage(message.bytes, message.length)) {
-        _awaitedReplies += 1;
+- (void)sendDevToolsMessage:(NSData *)message id:(int)messageID {
+    if (!_browser || !_browser->GetHost()->SendDevToolsMessage(message.bytes, message.length)) {
+        // Never sent, so never answered.
+        [_unansweredSetup removeIndex:messageID];
     }
 }
 
 - (void)devToolsReplied:(int)messageID success:(BOOL)success result:(NSString *)result {
-    _awaitedReplies -= 1;
+    [_unansweredSetup removeIndex:messageID];
     void (^reply)(BOOL, NSString *) = _replies[@(messageID)];
     if (reply) {
         [_replies removeObjectForKey:@(messageID)];
@@ -639,11 +652,13 @@ class Client : public CefClient,
 
 - (void)loadURL:(NSURL *)url {
     _pendingURL = url;
+    _loadAfter = _lastMessageID;
     [self loadPendingURL];
 }
 
 - (void)loadPendingURL {
-    if (_browser && _ready && _awaitedReplies == 0 && _pendingURL) {
+    BOOL setUp = [_unansweredSetup countOfIndexesInRange:NSMakeRange(0, (NSUInteger)_loadAfter + 1)] == 0;
+    if (_browser && _ready && setUp && _pendingURL) {
         if (_leftStartPage) {
             _browser->GetMainFrame()->LoadURL(_pendingURL.absoluteString.UTF8String);
         } else {

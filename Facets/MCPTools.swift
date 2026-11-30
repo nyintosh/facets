@@ -305,33 +305,40 @@ enum MCPTools {
         case "type":
             guard let typed = arguments["text"] as? String else { return failure("Give the text to type.") }
             let focuses = arguments["selector"] != nil || arguments["ref"] != nil || arguments["x"] != nil
-            var lines: [String] = []
-            for pane in panes {
+            // One device at a time: Safari devices take keys through their window's focus, which one shared.
+            let lines = await inOrder(panes) { pane in
+                let heading = "\(pane.device), \(pane.browser): "
+                var notes = ""
                 if focuses {
                     switch await point(arguments, in: pane, facets) {
                     case .success(let target):
                         await facets.click(at: target.point, in: pane)
-                        if let onTop = target.onTop {
-                            lines.append("\(pane.device), \(pane.browser): \(onTop) is on top of the field, so the typing may not reach it")
+                        notes = target.note
+                        // A tap focuses the field a moment after the click does; text sent before that is lost.
+                        let field = elementScript(arguments) ?? "document.elementFromPoint(\(target.point.x), \(target.point.y))"
+                        guard await waitUntil("(el => !!el && !!document.activeElement && (el === document.activeElement || el.contains(document.activeElement)))(\(field))", in: pane, facets) else {
+                            return heading + "the field didn’t take the focus" + notes + "; nothing was typed"
                         }
                     case .failure(let reason):
-                        lines.append("\(pane.device), \(pane.browser): \(reason.text)")
-                        continue
+                        return heading + reason.text
                     }
                 }
                 if arguments["clear"] as? Bool == true {
                     _ = await evaluate("document.activeElement?.select?.(); 'ok'", in: pane, facets)
                 }
                 await facets.type(typed, in: pane)
+                // The field should hold what was typed (line breaks press Enter, so they aren't in it).
+                let expected = typed.replacingOccurrences(of: "\n", with: "")
+                let reads = "(el => el?.matches('input, textarea, select') ? el.value : el?.isContentEditable ? el.textContent : null)(document.activeElement) ?? null"
+                let holds = await waitUntil("String(\(reads)).includes(\(StorageItem.quoted(expected)))", in: pane, facets)
+                let value = await evaluate("\(reads)?.slice(0, 200) ?? null", in: pane, facets)
                 if arguments["submit"] as? Bool == true, let enter = PageKey("Enter") {
                     await facets.press(enter, modifiers: [], in: pane)
                 }
+                guard let value else { return heading + "no field has the focus, so the text went nowhere" + notes }
+                return heading + (holds ? "typed; the field holds “\(value)”" : "the typing didn’t reach the field, which holds “\(value)”") + notes + (arguments["submit"] as? Bool == true ? "; pressed Enter" : "")
             }
             try? await Task.sleep(for: settle)
-            for pane in panes where !lines.contains(where: { $0.hasPrefix("\(pane.device), \(pane.browser):") && !$0.hasSuffix("may not reach it") }) {
-                let value = await evaluate("(el => el?.matches('input, textarea, select') ? el.value : el?.isContentEditable ? el.textContent : null)(document.activeElement)?.slice(0, 200) ?? null", in: pane, facets)
-                lines.append("\(pane.device), \(pane.browser): typed; " + (value.map { "the focused field holds “\($0)”" } ?? "no field has the focus"))
-            }
             return text(lines.joined(separator: "\n"))
         case "press_key":
             guard let name = arguments["key"] as? String, let key = PageKey(name) else { return failure("Name a key (\(PageKey.names.joined(separator: ", "))) or give one character.") }
@@ -539,50 +546,87 @@ enum MCPTools {
         action()
         // First each device takes its new page, if one comes: a single-page app's move, or a page already open,
         // brings none.
+        // When each device finished loading its new page, for the answer.
+        var loadedAt: [Pane.ID: Duration] = [:]
+        func noteLoaded() {
+            for pane in facets.panes where loadedAt[pane.id] == nil && facets.pageCounts[pane.id] != pagesBefore[pane.id] && facets.loadProgress[pane.id] == nil {
+                loadedAt[pane.id] = ContinuousClock.now - start
+            }
+        }
         while facets.panes.contains(where: { facets.pageCounts[$0.id] == pagesBefore[$0.id] && facets.loadErrors[$0.id] == nil }),
               ContinuousClock.now - start < pageLimit {
+            noteLoaded()
             try? await Task.sleep(for: .milliseconds(50))
         }
         while !facets.loadProgress.isEmpty, ContinuousClock.now - start < loadLimit {
-            try? await Task.sleep(for: .milliseconds(200))
+            noteLoaded()
+            try? await Task.sleep(for: .milliseconds(50))
         }
-        var busy: Set<Pane.ID> = []
-        if waitUntil != "load" {
-            busy = await networkIdle(facets, panes: facets.panes, limit: idleLimit)
-        }
-        let lines = facets.panes.map { pane in
-            let state = facets.loadErrors[pane.id].map { "\($0.title). \($0.detail)" }
-                ?? (facets.loadProgress[pane.id] != nil ? "still loading" : busy.contains(pane.id) ? "loaded; its network was still busy after 10 s" : "ready")
+        noteLoaded()
+        let idle = waitUntil == "load" ? nil : await networkIdle(facets, panes: facets.panes, limit: idleLimit)
+        // Where each device really is: a redirect, or a device that didn't move, shows here.
+        let addresses = await perDevice(facets.panes) { pane in (await evaluate("location.href", in: pane, facets)) ?? "" }
+        let lines = facets.panes.enumerated().map { index, pane in
+            var state = facets.loadErrors[pane.id].map { "\($0.title). \($0.detail)" }
+                ?? (facets.loadProgress[pane.id] != nil ? "still loading" : idle?.busy[pane.id] != nil ? "loaded" : "ready")
+            if let loaded = loadedAt[pane.id] {
+                state += "; loaded in \(seconds(loaded))"
+            }
+            if let idle {
+                if let holding = idle.busy[pane.id] {
+                    state += "; its site’s network was still busy after \(seconds(idleLimit)) (\(holding))"
+                } else if let quiet = idle.quietSince[pane.id] {
+                    state += "; network quiet from \(seconds(quiet - start))"
+                }
+            }
+            if let opened = facets.url?.absoluteString, !addresses[index].isEmpty, addresses[index] != opened {
+                state += "; at \(addresses[index])"
+            }
             return "\(pane.device), \(pane.browser): \(state)"
         }
-        return "\(facets.url?.absoluteString ?? "No page")\n" + lines.joined(separator: "\n")
+        return "\(facets.url?.absoluteString ?? "No page") (\(seconds(ContinuousClock.now - start)) in all)\n" + lines.joined(separator: "\n")
     }
 
     /// Waits until none of the site's own requests has been in flight on each device for half a second; gives the
     /// devices still busy at the limit. Other sites' requests (analytics, ads, a chat widget) don't count: they can
     /// run for ever and say nothing about whether the page is ready.
-    private static func networkIdle(_ facets: Facets, panes: [Pane], limit: Duration) async -> Set<Pane.ID> {
+    private static func networkIdle(_ facets: Facets, panes: [Pane], limit: Duration) async -> Idle {
         let site = facets.url?.host().map(Self.site)
         let start = ContinuousClock.now
         var quietSince: [Pane.ID: ContinuousClock.Instant] = [:]
         while true {
             let now = ContinuousClock.now
+            var holding: [Pane.ID: String] = [:]
             for pane in panes {
-                let inFlight = facets.networkLogs[pane.id]?.requests.contains { request in
+                let inFlight = facets.networkLogs[pane.id]?.requests.first { request in
                     request.end == nil && request.failure == nil && URL(string: request.url)?.host().map(Self.site) == site
-                } ?? false
-                if inFlight {
+                }
+                if let inFlight {
                     quietSince[pane.id] = nil
+                    holding[pane.id] = inFlight.url
                 } else if quietSince[pane.id] == nil {
                     quietSince[pane.id] = now
                 }
             }
-            let busy = Set(panes.map(\.id).filter { quietSince[$0].map { now - $0 < quiet } ?? true })
+            let busy = panes.filter { quietSince[$0.id].map { now - $0 < quiet } ?? true }
             if busy.isEmpty || now - start >= limit {
-                return busy
+                return Idle(busy: Dictionary(busy.map { ($0.id, holding[$0.id] ?? "a request that just ended") }) { first, _ in first }, quietSince: quietSince)
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// How the network went quiet: the devices still busy at the limit, each with a request in flight, and when
+    /// each of the others went quiet.
+    private struct Idle {
+        var busy: [Pane.ID: String]
+        var quietSince: [Pane.ID: ContinuousClock.Instant]
+    }
+
+    /// A duration as "1.2 s".
+    private static func seconds(_ duration: Duration) -> String {
+        let value = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+        return value.formatted(.number.precision(.fractionLength(1))) + " s"
     }
 
     /// A host's site, as its last two labels ("kaidee.com" for "api.kaidee.com"), or three where the second-level
@@ -626,8 +670,8 @@ enum MCPTools {
         let limit = Duration.milliseconds(milliseconds)
         if condition.script == nil {
             facets.agentAttached = true
-            let busy = await networkIdle(facets, panes: panes, limit: limit)
-            return panes.map { "\($0.device), \($0.browser): " + (busy.contains($0.id) ? "the network was still busy after \(milliseconds) ms" : "the network went quiet") }.joined(separator: "\n")
+            let busy = await networkIdle(facets, panes: panes, limit: limit).busy
+            return panes.map { "\($0.device), \($0.browser): " + (busy[$0.id].map { "the site’s network was still busy after \(milliseconds) ms (\($0))" } ?? "the network went quiet") }.joined(separator: "\n")
         }
         var met: [Pane.ID: Duration] = [:]
         while met.count < panes.count, ContinuousClock.now - start < limit {
@@ -664,52 +708,95 @@ enum MCPTools {
         var onTop: String?
         /// For a point given, the element there.
         var under: String?
+        /// What input waited for before it went.
+        var waits: [String] = []
 
         /// How the result says what the input reached.
         var note: String {
-            onTop.map { " — but \($0) is on top there, so that’s what got it" } ?? under.map { " (on \($0))" } ?? ""
+            (waits.isEmpty ? "" : " (\(waits.joined(separator: "; ")))") + (onTop.map { " — but \($0) is on top there, so that’s what got it" } ?? under.map { " (on \($0))" } ?? "")
         }
     }
 
-    /// Where input goes on a device: the middle of the element, scrolled into view first, or the point given. An
-    /// element still outside the view (moving, say) is tried again a few times, then refused.
+    /// Where input goes on a device: the point given, if it's in the view, or the middle of the element once it's
+    /// ready for input, as a person would wait for it: scrolled into view, shown, holding still for two frames,
+    /// enabled, and on top at its middle. Up to `readyLimit`; then the input goes where the element is, with what
+    /// wasn't ready said, unless it's out of reach (missing, hidden, disabled, outside the view).
     private static func point(_ arguments: [String: Any], in pane: Pane, _ facets: Facets) async -> Result<Target, Missing> {
         if let x = arguments["x"] as? Double, let y = arguments["y"] as? Double {
-            let under = await evaluate("(el => el ? \(describe) : null)(document.elementFromPoint(\(x), \(y)))", in: pane, facets)
-            return .success(Target(point: CGPoint(x: x, y: y), under: under))
+            let found = await evaluate("JSON.stringify({ view: innerWidth + ' × ' + innerHeight, inside: \(x) >= 0 && \(y) >= 0 && \(x) < innerWidth && \(y) < innerHeight, under: (el => el ? \(describe) : null)(document.elementFromPoint(\(x), \(y))) })", in: pane, facets)
+            let object = found.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+            guard object["inside"] as? Bool == true else {
+                return .failure(Missing(text: "\(Int(x)), \(Int(y)) is outside the \(object["view"] as? String ?? "") view; nothing was sent"))
+            }
+            return .success(Target(point: CGPoint(x: x, y: y), under: object["under"] as? String))
         }
         guard let element = elementScript(arguments) else { return .failure(Missing(text: "name an element (ref or selector) or a point (x and y)")) }
         let script = """
-        (el => {
-          if (!el) return 'missing';
-          el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-          const r = el.getBoundingClientRect();
-          if (!r.width && !r.height) return 'hidden';
-          const x = r.x + r.width / 2, y = r.y + r.height / 2;
-          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return JSON.stringify({ x, y, outside: innerWidth + ' × ' + innerHeight });
-          const top = document.elementFromPoint(x, y);
-          return JSON.stringify({ x, y, onTop: top && top !== el && !el.contains(top) ? (el => \(describe))(top) : null });
+        (async el => {
+          if (!el) return JSON.stringify({ missing: true });
+          const frame = () => new Promise(done => requestAnimationFrame(() => done()));
+          const start = performance.now();
+          let last = null;
+          while (true) {
+            el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            await frame();
+            const r = el.getBoundingClientRect();
+            const box = [r.x, r.y, r.width, r.height].map(Math.round).join(',');
+            const stable = box === last;
+            last = box;
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            const shown = el.isConnected && r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+            const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+            const enabled = !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+            const top = inside ? document.elementFromPoint(x, y) : null;
+            const receives = !!top && (top === el || el.contains(top));
+            const waited = Math.round(performance.now() - start);
+            if ((shown && inside && stable && enabled && receives) || waited > \(readyLimitMilliseconds)) {
+              return JSON.stringify({ x, y, shown, inside, stable, enabled, waited, view: innerWidth + ' × ' + innerHeight, onTop: receives || !top ? null : (el => \(describe))(top) });
+            }
+          }
         })(\(element))
         """
-        var answer: [String: Any] = [:]
-        for attempt in 0..<outsideRetries {
-            let found = await evaluate(script, in: pane, facets)
-            guard let found, let object = try? JSONSerialization.jsonObject(with: Data(found.utf8)) as? [String: Any] else {
-                return .failure(Missing(text: found == "hidden" ? "the element has no box to point at (hidden)" : "the element isn’t there"))
-            }
-            answer = object
-            guard object["outside"] != nil, attempt < outsideRetries - 1 else { break }
-            try? await Task.sleep(for: settle)
+        let found: String? = await withCheckedContinuation { done in
+            facets.evaluateAsync(script, in: pane.id) { done.resume(returning: $0 as? String) }
         }
-        let point = CGPoint(x: answer["x"] as? Double ?? 0, y: answer["y"] as? Double ?? 0)
-        if let view = answer["outside"] as? String {
-            return .failure(Missing(text: "the element’s middle is at \(Int(point.x)), \(Int(point.y)), outside the \(view) view even after scrolling (it may still be moving); nothing was sent"))
+        guard let object = found.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }), object["missing"] == nil else {
+            return .failure(Missing(text: "the element isn’t there"))
         }
-        return .success(Target(point: point, onTop: answer["onTop"] as? String))
+        let point = CGPoint(x: object["x"] as? Double ?? 0, y: object["y"] as? Double ?? 0)
+        let waited = object["waited"] as? Int ?? 0
+        if object["shown"] as? Bool != true {
+            return .failure(Missing(text: "the element isn’t shown (no box) after \(waited) ms; nothing was sent"))
+        }
+        if object["inside"] as? Bool != true {
+            return .failure(Missing(text: "the element’s middle is at \(Int(point.x)), \(Int(point.y)), outside the \(object["view"] as? String ?? "") view even after scrolling; nothing was sent"))
+        }
+        if object["enabled"] as? Bool != true {
+            return .failure(Missing(text: "the element is disabled; nothing was sent"))
+        }
+        var waits: [String] = []
+        if object["stable"] as? Bool != true {
+            waits.append("it was still moving after \(waited) ms")
+        } else if waited > readyNoticeMilliseconds {
+            waits.append("waited \(waited) ms for it to be ready")
+        }
+        return .success(Target(point: point, onTop: object["onTop"] as? String, waits: waits))
     }
 
-    /// How many times a point is looked for while the element is outside the view.
-    private static let outsideRetries = 4
+    /// How long input waits for its element to be ready, and from how long on the wait is mentioned.
+    private static let readyLimitMilliseconds = 3_000
+    private static let readyNoticeMilliseconds = 100
+
+    /// Checks a condition in a device's page every 50 ms until it holds, for up to 1.5 s.
+    private static func waitUntil(_ condition: String, in pane: Pane, _ facets: Facets) async -> Bool {
+        for _ in 0..<30 {
+            if await evaluate("String(\(condition))", in: pane, facets) == "true" {
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
 
     /// JavaScript naming an element `el` briefly, as <div#id.class>.
     private static let describe = "'<' + el.localName + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 2).map(c => '.' + c).join('') + '>'"
@@ -721,6 +808,15 @@ enum MCPTools {
         var answers: [String] = []
         for task in tasks {
             answers.append(await task.value)
+        }
+        return answers
+    }
+
+    /// Does the same on each device in turn, giving the answers in the devices' order.
+    private static func inOrder(_ panes: [Pane], _ work: (Pane) async -> String) async -> [String] {
+        var answers: [String] = []
+        for pane in panes {
+            answers.append(await work(pane))
         }
         return answers
     }
