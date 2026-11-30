@@ -11,10 +11,12 @@ enum Bento {
     }
 
     /// With `fit`, the zoom is the largest, up to 100%, at which every pane fits in `bounds`; without it, pages are at
-    /// 100% and the layout grows downward. `header` is the height each pane's bar adds above its page.
+    /// 100% in one row, left to right, that scrolls sideways. `header` is the height each pane's bar adds above its
+    /// page.
     static func layout(_ screens: [CGSize], in bounds: CGSize, header: CGFloat, spacing: CGFloat, fit: Bool) -> Layout {
+        guard fit else { return row(screens, header: header, spacing: spacing) }
         let full = pack(screens, zoom: 1, width: bounds.width, header: header, spacing: spacing)
-        guard fit, !screens.isEmpty, !fits(full, in: bounds) else { return full }
+        guard !screens.isEmpty, !fits(full, in: bounds) else { return full }
         // Packing isn't strictly monotonic in the zoom, so the search keeps the last zoom that really fit.
         var fitting = pack(screens, zoom: minimumZoom, width: bounds.width, header: header, spacing: spacing)
         var low = minimumZoom
@@ -30,6 +32,18 @@ enum Bento {
             }
         }
         return fitting
+    }
+
+    /// Every pane at 100%, side by side from the left, their tops lined up.
+    private static func row(_ screens: [CGSize], header: CGFloat, spacing: CGFloat) -> Layout {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0
+        for screen in screens {
+            origins.append(CGPoint(x: x, y: 0))
+            x += screen.width + spacing
+        }
+        let height = screens.map { $0.height + header }.max() ?? 0
+        return Layout(zoom: 1, origins: origins, size: CGSize(width: max(x - spacing, 0), height: height))
     }
 
     /// The order, as indices into `screens`, that packs best: the largest zoom, then the shortest layout. The current

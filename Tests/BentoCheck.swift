@@ -41,10 +41,13 @@ struct BentoCheck {
         let again = Bento.bestOrder(order.map { devices[$0] }, in: bounds, header: 66, spacing: 24, fit: true)
         check(again == Array(devices.indices), "arranging twice changes nothing")
 
-        // Without Zoom to Fit: 100%, as wide as the window allows, growing downward.
+        // Without Zoom to Fit: 100%, in one row that scrolls sideways.
         let actual = Bento.layout(devices, in: bounds, header: 66, spacing: 24, fit: false)
         check(actual.zoom == 1, "without Zoom to Fit pages are at 100%")
-        check(actual.size.height > bounds.height, "without Zoom to Fit the layout grows downward")
+        check(actual.origins.allSatisfy { $0.y == 0 }, "without Zoom to Fit the panes are in one row")
+        check(zip(actual.origins, actual.origins.dropFirst()).allSatisfy { $0.x < $1.x }, "the row goes left to right")
+        check(actual.size.width == devices.map(\.width).reduce(0, +) + 24 * CGFloat(devices.count - 1), "the row is as wide as its panes and the gaps")
+        check(actual.size.height == devices.map(\.height).max()! + 66, "the row is as tall as its tallest pane")
 
         print("Bento: all checks passed.")
     }

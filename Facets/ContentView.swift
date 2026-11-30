@@ -87,6 +87,8 @@ struct ContentView: View {
                 .padding(Self.padding)
                 .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .top)
             }
+            // At Actual Size the row is wider and taller than the window; it starts at its top-left corner.
+            .defaultScrollAnchor(.topLeading)
             .onChange(of: geometry.size, initial: true) { room = room(in: geometry.size) }
             .overlay {
                 if facets.panes.isEmpty {

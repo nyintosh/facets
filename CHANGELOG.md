@@ -9,6 +9,7 @@
 - **A page's location** works on every device, after Facets asks once per site, as Safari does.
 - **MCP server** in Settings › Advanced, so an agent can drive every device: tabs, pages that are waited for until ready, element snapshots with refs, real clicks, taps, typing, keys and scrolling, custom screen sizes, console, network with request details, storage and cookies, audits, timings, screenshots of a page, an element or a region, and before-and-after or two-page comparisons.
 - **CPU throttling** in Conditions, for Chromium devices.
+- **Actual Size puts the devices in one row** that scrolls sideways, as the first Facets did.
 
 ## [1.0]
 - **One website on every device at once,** in the real engines: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome, Edge, Opera, Brave and Samsung Internet. Each device has its real screen size, user agent and touch.
