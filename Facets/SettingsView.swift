@@ -95,6 +95,9 @@ struct SettingsView: View {
             Tab("Privacy", systemImage: "hand.raised") {
                 PrivacySettings()
             }
+            Tab("Advanced", systemImage: "gearshape.2") {
+                AdvancedSettings()
+            }
         }
     }
 }
@@ -251,5 +254,44 @@ private struct PrivacySettings: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct AdvancedSettings: View {
+    @AppStorage(MCPListener.enabledKey) private var enabled = false
+    @AppStorage(MCPListener.portKey) private var port = MCPListener.defaultPort
+    @State private var state = MCPTools.listener.state
+
+    private var address: String {
+        "http://127.0.0.1:\(port)\(MCP.path)"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Let agents control Facets", isOn: $enabled)
+                TextField("Port", value: $port, format: .number.grouping(.never))
+                LabeledContent {
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(address, forType: .string)
+                    }
+                } label: {
+                    Text(verbatim: address)
+                        .textSelection(.enabled)
+                }
+            } header: {
+                Text("Model Context Protocol")
+            } footer: {
+                Text((state.map { $0 + ". " } ?? "") + "An agent that speaks MCP over HTTP can open pages, read every device’s console and network, run JavaScript, audit, and take screenshots. Only apps on this Mac can reach it, and any of them can while it’s on.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { MCPTools.listener.stateChanged = { state = MCPTools.listener.state } }
+        .onChange(of: enabled) { MCPTools.apply() }
+        .onChange(of: port) { MCPTools.apply() }
     }
 }

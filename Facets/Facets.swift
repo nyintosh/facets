@@ -198,7 +198,7 @@ final class Facets: Identifiable {
     /// a rule is written.
     @ObservationIgnored var inspectedDocuments: Set<Pane.ID> = []
     /// Counts each pane's pages, so a document asked for from one page isn't taken for the next page's.
-    @ObservationIgnored private var pageCounts: [Pane.ID: Int] = [:]
+    @ObservationIgnored private(set) var pageCounts: [Pane.ID: Int] = [:]
     @ObservationIgnored var styleSheets: [Pane.ID: [String: String]] = [:]
 
     /// The pane browsers, for the toolbar's back, forward and reload.

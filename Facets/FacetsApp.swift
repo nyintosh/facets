@@ -72,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Chromium.start()
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MCPTools.apply()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Tabs.shared.quit()
         Chromium.closeAllBrowsers { sender.reply(toApplicationShouldTerminate: true) }

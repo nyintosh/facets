@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1]
+- **Tabs:** ⌘T opens a tab with its own site, devices and tools; tabs and windows come back as you left them.
+- **Single-page apps follow along:** a move to another address inside a web app spreads to every device, which keeps its app's state.
+- **Sync Clicks and Typing:** a click or what you type on one device happens on the others too.
+- **Developer tools where you want them:** docked at the bottom, left or right, or in a window of their own.
+- **MCP server** in Settings › Advanced, so an agent can open pages and read every device's console, network, audit, timings and screenshots.
+
 ## [1.0]
 - **One website on every device at once,** in the real engines: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome, Edge, Opera, Brave and Samsung Internet. Each device has its real screen size, user agent and touch.
 - **Developer tools for every device:** Elements, Console, Network, Application, Sources with a debugger, Performance and Audits, docked under the devices, for one device or all of them, in both engines.
