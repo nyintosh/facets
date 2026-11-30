@@ -83,7 +83,7 @@ struct ApplicationView: View {
                         .help("Remove All \(title)")
                         .disabled(section == .cookies ? cookies.isEmpty : items.isEmpty)
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconTarget(22))
                 .buttonStyle(.borderless)
                 .padding(.horizontal, ToolsDock.inset)
                 .padding(.vertical, 6)

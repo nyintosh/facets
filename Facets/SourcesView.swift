@@ -114,7 +114,7 @@ struct SourcesView: View {
                         .disabled(opened.isEmpty || searching)
                     Spacer()
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconTarget(22))
                 .buttonStyle(.borderless)
                 .disabled(scripts.isEmpty)
                 .padding(.horizontal, ToolsDock.inset)
@@ -284,7 +284,7 @@ struct SourcesView: View {
                     .controlSize(.small)
             }
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconTarget(22))
         .buttonStyle(.borderless)
         .padding(.horizontal, ToolsDock.inset)
         .frame(height: 28)

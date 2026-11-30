@@ -99,10 +99,9 @@ struct ElementsView: View {
                 Button(picking ? "Stop Picking" : "Pick an Element on the Page", systemImage: "scope") {
                     facets.pick(!picking, in: pane.id)
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconTarget(26))
                 .buttonStyle(.borderless)
                 .foregroundStyle(picking ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .frame(width: 26, height: 26)
                 .glassEffect(.regular, in: .circle)
                 .padding(8)
                 .help(picking ? "Stop Picking" : "Pick an Element on the Page")
@@ -194,7 +193,7 @@ struct ElementsView: View {
                             expand(node)
                         }
                     }
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconTarget(16))
                     .buttonStyle(.plain)
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
@@ -656,7 +655,7 @@ private struct StyleValue: View {
                 Text(";").foregroundStyle(.secondary)
                 if changed {
                     Button("Undo Change", systemImage: "arrow.uturn.backward", action: reset)
-                        .labelStyle(.iconOnly)
+                        .labelStyle(.iconTarget(16))
                         .buttonStyle(.borderless)
                         .imageScale(.small)
                         .padding(.leading, 6)

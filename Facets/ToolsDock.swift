@@ -225,7 +225,7 @@ struct ToolsDock: View {
         .fixedSize()
         if let clearTitle {
             Button(clearTitle, systemImage: "trash") { clear(shown) }
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconTarget(22))
                 .buttonStyle(.borderless)
                 .help(clearTitle)
         }
@@ -235,7 +235,7 @@ struct ToolsDock: View {
                 facets.openInspector(shown.id)
             }
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconTarget(22))
         .buttonStyle(.borderless)
         .disabled(shown == nil)
         .help(inspectorTitle(shown))
@@ -254,7 +254,7 @@ struct ToolsDock: View {
         .menuStyle(.button)
         .buttonStyle(.borderless)
         .menuIndicator(.hidden)
-        .labelStyle(.iconOnly)
+        .labelStyle(.iconTarget(22))
         .fixedSize()
         .help("Dock Side")
     }

@@ -255,7 +255,7 @@ private struct NetworkDetail: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button("Close", systemImage: "xmark", action: close)
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconTarget(20))
                     .buttonStyle(.borderless)
                     .help("Close")
                 Picker("Shows", selection: $tab) {

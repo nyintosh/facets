@@ -172,7 +172,7 @@ private struct DeviceSettings: View {
                 ForEach(Array(devices.enumerated()), id: \.offset) { index, name in
                     LabeledContent(name) {
                         Button("Remove \(name)", systemImage: "minus.circle") { save(devices: devices.enumerated().filter { $0.offset != index }.map(\.element)) }
-                            .labelStyle(.iconOnly)
+                            .labelStyle(.iconTarget(20))
                             .buttonStyle(.borderless)
                             .help("Remove")
                     }

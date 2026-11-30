@@ -105,7 +105,7 @@ struct AddressBar: View {
                         .transition(.opacity)
                 }
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconTarget(22))
             .buttonStyle(.borderless)
             .padding(.horizontal, 10)
             .animation(editing ? nil : Motion.quick, value: editing)

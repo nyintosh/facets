@@ -224,7 +224,7 @@ private struct DisclosureButton: View {
 
     var body: some View {
         Button(open ? "Collapse" : "Expand", systemImage: "chevron.right") { open.toggle() }
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconTarget(16))
             .buttonStyle(.plain)
             .font(.system(size: 8, weight: .bold))
             .foregroundStyle(.secondary)

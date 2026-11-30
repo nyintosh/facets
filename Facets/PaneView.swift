@@ -254,13 +254,11 @@ struct PaneView: View {
                 CaptureMenuItems(facets: facets, panes: [pane])
             } label: {
                 Label("Screenshot", systemImage: "camera")
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconTarget(Self.buttonSize))
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(.borderless)
-            .frame(width: Self.buttonSize, height: Self.buttonSize)
-            .contentShape(.rect)
             .pointerStyle(.link)
             .disabled(facets.url == nil)
             .help("Screenshot")
@@ -333,13 +331,11 @@ struct PaneView: View {
             }
         } label: {
             Label("More", systemImage: "ellipsis")
-                .labelStyle(.iconOnly)
+                .labelStyle(.iconTarget(Self.buttonSize))
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.borderless)
-        .frame(width: Self.buttonSize, height: Self.buttonSize)
-        .contentShape(.rect)
         .pointerStyle(.link)
         .help("More")
     }
@@ -414,10 +410,8 @@ struct PaneView: View {
 
     private func iconButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: symbol, action: action)
-            .labelStyle(.iconOnly)
+            .labelStyle(.iconTarget(Self.buttonSize))
             .buttonStyle(.borderless)
-            .frame(width: Self.buttonSize, height: Self.buttonSize)
-            .contentShape(.rect)
             .pointerStyle(.link)
             .help(title)
     }
