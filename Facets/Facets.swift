@@ -82,8 +82,15 @@ final class Facets: Identifiable {
     /// their own app would, rather than load it again.
     @ObservationIgnored var route: URL?
     /// An agent (MCP) works in this tab: WebKit panes' inspectors connect as they're made, as with the tools open,
-    /// so their requests, cookies and network activity can be read.
-    @ObservationIgnored var agentAttached = false
+    /// so their requests, cookies and network activity can be read, and their pages keep running while covered.
+    @ObservationIgnored var agentAttached = false {
+        didSet {
+            if agentAttached {
+                webKitInspectors.values.forEach { $0.connect() }
+                webViews.values.forEach { $0.ignoreWindowOcclusion() }
+            }
+        }
+    }
     /// The page Back or Forward took the panes to: the address field shows it, and the panes, there already, don't
     /// load it again. Until the first pane reports where it went, `movingInHistory` is set.
     @ObservationIgnored var revisited: URL?
@@ -257,7 +264,15 @@ final class Facets: Identifiable {
     func open(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
-        url = Self.url(for: value)
+        let target = Self.url(for: value)
+        // As in Safari, opening the page that's open loads it again: on every pane, wherever each has gone since.
+        if let target, target == url {
+            let script = "location.assign(\(StorageItem.quoted(target.absoluteString)))"
+            webViews.values.forEach { $0.evaluateJavaScript(script) }
+            chromiumViews.values.forEach { $0.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script]) }
+        } else {
+            url = target
+        }
     }
 
     static func url(for value: String) -> URL? {

@@ -56,7 +56,7 @@ enum MCPTools {
     private static let definitions: [[String: Any]] = [
         tool("list_tabs", "Lists the open tabs, each with its id, page and devices (name, browser, engine and screen size). The tab in front is first.", [:]),
         tool("new_tab", "Opens a tab after the one in front, with the devices named (Settings' default devices when left out), and opens a page in it if one is given. Gives the tab's id.", [
-            "devices": ["type": "array", "items": ["type": "string", "enum": Device.all.map(\.name)], "description": "The devices, each in its platform's default browser."],
+            "devices": ["type": "array", "items": ["type": "string"], "description": "The devices, each by its name in its platform's default browser, or as \"name / browser\" (\"MacBook Pro 14\\\" / Opera\"). Names: \(Device.all.map(\.name).joined(separator: ", "))."],
             "url": property("string", "A page to open in the new tab."),
             "wait_until": waitUntil,
         ]),
@@ -167,7 +167,7 @@ enum MCPTools {
             "device": device,
             "tab": tab,
         ], required: ["expression"]),
-        tool("storage", "Reads or changes each device's local storage, session storage or cookies for the page open: get lists them; set, remove and clear change them. Cookies set from here can't be HttpOnly; remove and clear reach HttpOnly ones too.", [
+        tool("storage", "Reads or changes each device's local storage, session storage or cookies for the page open: get lists them (or only the key given); set, remove and clear change them and give what's left of that key. Cookies set from here can't be HttpOnly; remove and clear reach HttpOnly ones too.", [
             "area": ["type": "string", "enum": ["local", "session", "cookies"]],
             "action": ["type": "string", "enum": ["get", "set", "remove", "clear"]],
             "key": property("string", "The entry's key or the cookie's name, for set and remove."),
@@ -211,9 +211,14 @@ enum MCPTools {
         case "list_tabs":
             return text(listTabs())
         case "new_tab":
-            let names = arguments["devices"] as? [String] ?? []
-            let panes = names.compactMap { name in Device.named(name).map { Pane(device: name, browser: $0.platform.defaultBrowser) } }
-            guard panes.count == names.count else { return failure("No device has the name \(names.filter { Device.named($0) == nil }.formatted(.list(type: .and))).") }
+            var panes: [Pane] = []
+            for entry in arguments["devices"] as? [String] ?? [] {
+                let parts = entry.components(separatedBy: " / ")
+                guard let device = Device.named(parts[0]) else { return failure("No device has the name \(parts[0]).") }
+                let browser = parts.count > 1 ? parts[1] : device.platform.defaultBrowser
+                guard device.platform.browsers.contains(browser) else { return failure("\(parts[0]) offers \(device.platform.browsers.formatted(.list(type: .or))).") }
+                panes.append(Pane(device: parts[0], browser: browser))
+            }
             guard let facets = await Tabs.shared.newTab() else { return failure("The tab couldn’t be opened.") }
             Tabs.shared.show(facets)
             if !panes.isEmpty {
@@ -365,6 +370,7 @@ enum MCPTools {
             guard let deviceName, let index = facets.panes.firstIndex(where: { $0.device == deviceName }) else { return failure("The tab has no device by that name.") }
             if arguments["reset"] as? Bool == true {
                 facets.panes[index].customScreen = nil
+                facets.panes[index].landscape = false
             }
             let width = arguments["width"] as? Int, height = arguments["height"] as? Int
             if width != nil || height != nil {
@@ -378,7 +384,8 @@ enum MCPTools {
             // The page lays itself out again for the new screen.
             try? await Task.sleep(for: quiet)
             let screen = facets.panes[index].screen
-            return text("\(deviceName) now has a \(Int(screen.width)) × \(Int(screen.height)) screen" + (facets.panes[index].customScreen == nil ? ", its own." : "."))
+            let pane = facets.panes[index]
+            return text("\(deviceName) now has a \(Int(screen.width)) × \(Int(screen.height)) screen: " + (pane.customScreen == nil ? "its own size" : "a size set here") + (pane.landscape ? ", in landscape." : ", upright."))
         case "screenshot":
             guard facets.url != nil else { return failure("No page is open; open one first.") }
             let clip = arguments["clip"] as? [String: Double]
@@ -529,7 +536,6 @@ enum MCPTools {
     /// can be watched.
     private static func loaded(_ facets: Facets, waitUntil: String?, after action: () -> Void) async -> String {
         facets.agentAttached = true
-        facets.webKitInspectors.values.forEach { $0.connect() }
         let pagesBefore = facets.pageCounts
         let start = ContinuousClock.now
         action()
@@ -554,15 +560,19 @@ enum MCPTools {
         return "\(facets.url?.absoluteString ?? "No page")\n" + lines.joined(separator: "\n")
     }
 
-    /// Waits until no request has been in flight on each device for half a second; gives the devices still busy at
-    /// the limit.
+    /// Waits until none of the site's own requests has been in flight on each device for half a second; gives the
+    /// devices still busy at the limit. Other sites' requests (analytics, ads, a chat widget) don't count: they can
+    /// run for ever and say nothing about whether the page is ready.
     private static func networkIdle(_ facets: Facets, panes: [Pane], limit: Duration) async -> Set<Pane.ID> {
+        let site = facets.url?.host().map(Self.site)
         let start = ContinuousClock.now
         var quietSince: [Pane.ID: ContinuousClock.Instant] = [:]
         while true {
             let now = ContinuousClock.now
             for pane in panes {
-                let inFlight = facets.networkLogs[pane.id]?.requests.contains { $0.end == nil && $0.failure == nil } ?? false
+                let inFlight = facets.networkLogs[pane.id]?.requests.contains { request in
+                    request.end == nil && request.failure == nil && URL(string: request.url)?.host().map(Self.site) == site
+                } ?? false
                 if inFlight {
                     quietSince[pane.id] = nil
                 } else if quietSince[pane.id] == nil {
@@ -575,6 +585,18 @@ enum MCPTools {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// A host's site, as its last two labels ("kaidee.com" for "api.kaidee.com"), or three where the second-level
+    /// label is a country's registry ("example.co.th"); an address (127.0.0.1) or a lone name (localhost) is its own.
+    private static func site(_ host: String) -> String {
+        let labels = host.split(separator: ".")
+        if labels.count < 2 || labels.allSatisfy({ $0.allSatisfy(\.isNumber) }) || host.contains(":") {
+            return host
+        }
+        let registries: Set<Substring> = ["co", "com", "ac", "or", "net", "org", "gov", "edu", "ne", "go", "in"]
+        let count = labels.count >= 3 && registries.contains(labels[labels.count - 2]) && labels.last!.count == 2 ? 3 : 2
+        return labels.suffix(count).joined(separator: ".")
     }
 
     /// What wait_for and open can wait for.
@@ -605,7 +627,7 @@ enum MCPTools {
         let start = ContinuousClock.now
         let limit = Duration.milliseconds(milliseconds)
         if condition.script == nil {
-            facets.webKitInspectors.values.forEach { $0.connect() }
+            facets.agentAttached = true
             let busy = await networkIdle(facets, panes: panes, limit: limit)
             return panes.map { "\($0.device), \($0.browser): " + (busy.contains($0.id) ? "the network was still busy after \(milliseconds) ms" : "the network went quiet") }.joined(separator: "\n")
         }
@@ -753,7 +775,14 @@ enum MCPTools {
             }
             if let folder {
                 let directory = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)
-                let file = directory.appending(path: Capture.fileName(site: site, device: "\(pane.device) \(label)", date: date, fullPage: false))
+                let name = Capture.fileName(site: site, device: "\(pane.device) \(label)", date: date, fullPage: false)
+                // Two pictures in the same second get the same name; the later one takes a number.
+                var file = directory.appending(path: name)
+                var number = 2
+                while FileManager.default.fileExists(atPath: file.path) {
+                    file = directory.appending(path: (name as NSString).deletingPathExtension + " \(number).png")
+                    number += 1
+                }
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     try png.write(to: file)
@@ -868,8 +897,8 @@ enum MCPTools {
                 if action != "get" {
                     _ = await evaluate(StorageItem.script(writing: area, key: action == "clear" ? nil : key, value: action == "set" ? value : nil) + "; 'ok'", in: pane, facets)
                 }
-                let items = StorageItem.items(await evaluate(StorageItem.script(reading: area), in: pane, facets))
-                parts.append("\(heading):\n" + (items.isEmpty ? "  (empty)" : items.map { "  \($0.key) = \($0.value.prefix(500))" }.joined(separator: "\n")))
+                let items = StorageItem.items(await evaluate(StorageItem.script(reading: area), in: pane, facets)).filter { key == nil || $0.key == key }
+                parts.append("\(heading):\n" + (items.isEmpty ? (key.map { "  \($0) isn’t set" } ?? "  (empty)") : items.map { "  \($0.key) = \($0.value.prefix(500))" }.joined(separator: "\n")))
             case "cookies":
                 var cookies: [SiteCookie] = await withCheckedContinuation { done in facets.cookies(in: pane.id) { done.resume(returning: $0) } }
                 switch action {
@@ -885,6 +914,7 @@ enum MCPTools {
                 if action != "get" {
                     cookies = await withCheckedContinuation { done in facets.cookies(in: pane.id) { done.resume(returning: $0) } }
                 }
+                cookies = cookies.filter { key == nil || $0.name == key }
                 parts.append("\(heading):\n" + (cookies.isEmpty ? "  (no cookies)" : cookies.map { "  \($0.name) = \($0.value.prefix(200))  (\($0.domain)\($0.path)\($0.httpOnly ? ", HttpOnly" : "")\($0.secure ? ", Secure" : ""))" }.joined(separator: "\n")))
             default:
                 return failure("The area is local, session or cookies.")

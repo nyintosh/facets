@@ -1,5 +1,18 @@
+import ObjectiveC
 import SwiftUI
 import WebKit
+
+extension WKWebView {
+    /// Keeps the page shown (drawing, animating, its timers at full speed) while the window is covered by others or
+    /// Facets is behind other apps, as an agent driving it needs; WebKit otherwise treats a covered page as hidden.
+    /// WebKit's private `_windowOcclusionDetectionEnabled`; a WebKit without it leaves the page as it was.
+    func ignoreWindowOcclusion() {
+        let selector = Selector(("_setWindowOcclusionDetectionEnabled:"))
+        guard responds(to: selector), let method = class_getInstanceMethod(WKWebView.self, selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(self, selector, false)
+    }
+}
 
 /// Holds a page at the device's full screen size and shows it at the size SwiftUI gives it: its bounds stay the screen
 /// while its frame is the zoomed size, so AppKit scales the drawing and maps clicks back (Zoom to Fit).
@@ -132,6 +145,9 @@ struct WebPane: NSViewRepresentable {
         facets.webKitInspectors[pane.id] = inspector
         if facets.showsTools || facets.agentAttached {
             inspector.connect()
+        }
+        if facets.agentAttached {
+            webView.ignoreWindowOcclusion()
         }
         facets.webViews[pane.id] = webView
         if facets.showsTools {

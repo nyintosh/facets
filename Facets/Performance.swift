@@ -77,7 +77,9 @@ struct PageTimings: Equatable {
         blocking: tasks ? tasks.reduce((sum, task) => sum + Math.max(0, task.duration - 50), 0) : null,
         layoutShift: shifts ? shifts.filter(shift => !shift.hadRecentInput).reduce((sum, shift) => sum + shift.value, 0) : null,
         requests: resources.length + (nav ? 1 : 0),
-        transferred: resources.reduce((sum, resource) => sum + (resource.transferSize || 0), nav ? nav.transferSize || 0 : 0),
+        // Another site's file without Timing-Allow-Origin reports no size and no timings; with any, the total is unknown.
+        transferred: resources.some(resource => resource.transferSize === 0 && resource.responseStart === 0) ? null
+          : resources.reduce((sum, resource) => sum + (resource.transferSize || 0), nav ? nav.transferSize || 0 : 0),
       });
     })()
     """
