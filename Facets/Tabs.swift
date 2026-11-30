@@ -122,6 +122,11 @@ final class Tabs {
         saveWindows()
     }
 
+    /// The tab a window shows.
+    func tab(in window: NSWindow) -> Facets? {
+        windows.first { $0.value === window }.flatMap { open[$0.key] }
+    }
+
     /// Brings a tab's window to the front.
     func show(_ facets: Facets) {
         windows[facets.id]?.makeKeyAndOrderFront(nil)

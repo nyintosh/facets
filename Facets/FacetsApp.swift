@@ -74,7 +74,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MCPTools.apply()
+        // A mouse's back and forward buttons go Back and Forward on every device of the tab under the pointer, as in
+        // a browser; the panes never see them, so none goes twice.
+        NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { event in
+            guard let window = event.window, let facets = Tabs.shared.tab(in: window) else { return event }
+            switch event.buttonNumber {
+            case Self.backButton: facets.goBack()
+            case Self.forwardButton: facets.goForward()
+            default: return event
+            }
+            return nil
+        }
     }
+
+    /// The mouse buttons browsers use for Back and Forward (the fourth and fifth).
+    private static let backButton = 3
+    private static let forwardButton = 4
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Tabs.shared.quit()

@@ -5,6 +5,7 @@
 - **Single-page apps follow along:** a move to another address inside a web app spreads to every device, which keeps its app's state.
 - **Sync Clicks and Typing:** a click or what you type on one device happens on the others too.
 - **Developer tools where you want them:** docked at the bottom, left or right, or in a window of their own.
+- **Back and Forward** show the page they went to in the address field, and work from a mouse's back and forward buttons.
 - **MCP server** in Settings › Advanced, so an agent can open pages and read every device's console, network, audit, timings and screenshots.
 
 ## [1.0]

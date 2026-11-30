@@ -59,7 +59,7 @@ Each page is drawn by the engine that draws it on the real device: WebKit for Sa
 - **Tabs.** ⌘T opens a tab with its own site and devices; tabs and windows come back as you left them.
 - **For agents.** Settings › Advanced lets an agent that speaks MCP drive Facets from this Mac: open pages, read every device's console, network, audit and timings, run JavaScript, set conditions and take screenshots.
 - **Every device fits.** Zoom to Fit shows every page at one shared size, so all of them fit in the window; Arrange Panes packs them tightly. Drag a device by the tab on its bar to move it.
-- **Keyboard first.** ⌘T for a new tab, ⌘L to type an address, ⌘R to reload every device, ⌘[ and ⌘] for Back and Forward, ⌥⌘I for the developer tools, ⌥⌘C for the console, ⌥⌘K to compare, ⌘Y for history, ⌘9 for Zoom to Fit.
+- **Keyboard first.** ⌘T for a new tab, ⌘L to type an address, ⌘R to reload every device, ⌘[ and ⌘] (or the mouse's back and forward buttons) for Back and Forward, ⌥⌘I for the developer tools, ⌥⌘C for the console, ⌥⌘K to compare, ⌘Y for history, ⌘9 for Zoom to Fit.
 - **Settings** for the devices a new tab offers, each platform's default browser, the search engine, showing the full address, and removing every device's cookies and caches.
 
 ## Build
