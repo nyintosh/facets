@@ -52,6 +52,8 @@ final class Tabs {
     /// A page for the next tab that opens, from the history when no window was open.
     @ObservationIgnored private var nextURL: URL?
     @ObservationIgnored private(set) var quitting = false
+    /// SwiftUI's way to open a window, kept from the first one, so an agent (MCP) can open tabs.
+    @ObservationIgnored var openWindow: OpenWindowAction?
 
     private init() {
         let groups = Session.load().windows.filter { !$0.isEmpty }
@@ -127,6 +129,29 @@ final class Tabs {
         windows.first { $0.value === window }.flatMap { open[$0.key] }
     }
 
+    /// Opens a tab after the one in front, for an agent (MCP), and gives it once its window is up.
+    func newTab() async -> Facets? {
+        guard let openWindow else { return nil }
+        let before = Set(open.keys)
+        joinNext()
+        openWindow(id: FacetsApp.windowID)
+        for _ in 0..<Self.newTabChecks {
+            if let tab = open.first(where: { !before.contains($0.key) })?.value {
+                return tab
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+
+    /// How many times, 100 ms apart, `newTab` looks for the new tab.
+    private static let newTabChecks = 50
+
+    /// Closes a tab, as its close button does.
+    func close(_ facets: Facets) {
+        windows[facets.id]?.close()
+    }
+
     /// Brings a tab's window to the front.
     func show(_ facets: Facets) {
         windows[facets.id]?.makeKeyAndOrderFront(nil)
@@ -195,6 +220,7 @@ struct FacetsWindow: View {
         } else {
             Color.clear
                 .onAppear {
+                    Tabs.shared.openWindow = openWindow
                     facets = Tabs.shared.makeTab()
                     for _ in 0..<Tabs.shared.launchCount() {
                         openWindow(id: FacetsApp.windowID)

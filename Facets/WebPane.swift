@@ -130,7 +130,7 @@ struct WebPane: NSViewRepresentable {
             facets.inspectorEvent(method, params, from: id)
         }
         facets.webKitInspectors[pane.id] = inspector
-        if facets.showsTools {
+        if facets.showsTools || facets.agentAttached {
             inspector.connect()
         }
         facets.webViews[pane.id] = webView

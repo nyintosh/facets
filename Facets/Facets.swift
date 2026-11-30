@@ -11,6 +11,8 @@ struct Pane: Identifiable, Codable, Hashable {
     var unfolded = false
     /// Whether the mouse acts as a finger; until the person switches it, phones and tablets do.
     var touchInput: Bool?
+    /// A screen size an agent chose (MCP) in place of the device's, in points, upright; it goes with the device.
+    var customScreen: CGSize?
 
     var usesTouch: Bool {
         touchInput ?? Device.named(device)?.touch ?? false
@@ -18,7 +20,7 @@ struct Pane: Identifiable, Codable, Hashable {
 
     /// The screen the page lays out in, in points.
     var screen: CGSize {
-        let base = Device.named(device).map { unfolded ? ($0.unfolded ?? $0.size) : $0.size } ?? .zero
+        let base = customScreen ?? Device.named(device).map { unfolded ? ($0.unfolded ?? $0.size) : $0.size } ?? .zero
         return landscape ? CGSize(width: base.height, height: base.width) : base
     }
 }
@@ -79,6 +81,9 @@ final class Facets: Identifiable {
     /// The address a single-page app moved to in one pane (`pushState`): the other panes move there in the page, as
     /// their own app would, rather than load it again.
     @ObservationIgnored var route: URL?
+    /// An agent (MCP) works in this tab: WebKit panes' inspectors connect as they're made, as with the tools open,
+    /// so their requests, cookies and network activity can be read.
+    @ObservationIgnored var agentAttached = false
     /// The page Back or Forward took the panes to: the address field shows it, and the panes, there already, don't
     /// load it again. Until the first pane reports where it went, `movingInHistory` is set.
     @ObservationIgnored var revisited: URL?
@@ -117,7 +122,9 @@ final class Facets: Identifiable {
             if conditions.network == .offline, oldValue.network != .offline, !webViews.isEmpty {
                 notice = "Offline applies to Chromium devices; Safari devices stay online"
             } else if conditions.region != .system, oldValue.region != conditions.region, !webViews.isEmpty {
-                notice = "\(conditions.region.rawValue) applies to Chromium devices; Safari devices keep this Mac’s"
+                notice = "\(conditions.region.rawValue)’s language and time zone apply to Chromium devices; Safari devices keep this Mac’s"
+            } else if conditions.cpu != .full, oldValue.cpu != conditions.cpu, !webViews.isEmpty {
+                notice = "CPU throttling applies to Chromium devices; Safari devices run at full speed"
             }
         }
     }
@@ -417,6 +424,11 @@ final class Facets: Identifiable {
                 run(PaneScript.type(value, checked: checked, in: selector), besides: pane)
             }
         case .locationWanted(let id, let origin):
+            // A place from Conditions answers at once, as it does in Chromium.
+            if let place = conditions.region.place {
+                webViews[pane]?.evaluateJavaScript(PaneScript.located(id, latitude: place.latitude, longitude: place.longitude, accuracy: 50))
+                return
+            }
             askLocation(for: origin) { [weak self] allowed in
                 guard allowed else {
                     self?.webViews[pane]?.evaluateJavaScript(PaneScript.notLocated(id, code: 1, message: "User denied Geolocation"))

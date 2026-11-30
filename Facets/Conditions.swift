@@ -62,10 +62,30 @@ struct Conditions: Equatable {
         }
     }
 
+    /// How much slower the page's processor runs, as Chrome DevTools' CPU throttling; Chromium only.
+    enum CPU: String, CaseIterable, Identifiable {
+        case full = "No Throttling"
+        case four = "4× Slowdown"
+        case six = "6× Slowdown"
+        case twenty = "20× Slowdown"
+
+        var id: Self { self }
+
+        var rate: Int {
+            switch self {
+            case .full: 1
+            case .four: 4
+            case .six: 6
+            case .twenty: 20
+            }
+        }
+    }
+
     var appearance = Appearance.system
     var reducedMotion = false
     var network = Network.full
     var region = Region.system
+    var cpu = CPU.full
 
     var isDefault: Bool {
         self == Conditions()
@@ -88,6 +108,9 @@ struct ConditionsMenuItems: View {
         .pickerStyle(.inline)
         Picker("Language, Time Zone and Location", selection: $facets.conditions.region) {
             ForEach(Conditions.Region.allCases) { Text($0.rawValue).tag($0) }
+        }
+        Picker("CPU", selection: $facets.conditions.cpu) {
+            ForEach(Conditions.CPU.allCases) { Text($0.rawValue).tag($0) }
         }
         Divider()
         Button("Reset Conditions") { facets.conditions = Conditions() }
@@ -112,6 +135,7 @@ extension Facets {
                 "uploadThroughput": limits.map { $0.up } ?? -1,
             ])
             // With no values, each override is lifted.
+            view.sendDevToolsMethod("Emulation.setCPUThrottlingRate", params: ["rate": conditions.cpu.rate])
             let place = conditions.region.place
             view.sendDevToolsMethod("Emulation.setLocaleOverride", params: place.map { ["locale": $0.locale] } ?? [:])
             view.sendDevToolsMethod("Emulation.setTimezoneOverride", params: ["timezoneId": place?.timeZone ?? ""])

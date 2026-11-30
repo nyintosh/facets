@@ -34,7 +34,7 @@ struct CompareView: View {
     }
 
     /// The pictures are compared no wider than this many pixels, which keeps the comparison quick.
-    private static let comparedWidth = 1_200
+    static let comparedWidth = 1_200
 
     var body: some View {
         let pane = facets.panes.first { $0.id == first } ?? facets.panes.first
@@ -178,7 +178,7 @@ struct CompareView: View {
     }
 
     /// A picture's pixels as RGBA, drawn `width` wide and `drawnHeight` high from the top of a `height`-high canvas.
-    nonisolated private static func pixels(of image: CGImage, width: Int, height: Int, drawnHeight: Int) -> [UInt8]? {
+    nonisolated static func pixels(of image: CGImage, width: Int, height: Int, drawnHeight: Int) -> [UInt8]? {
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
@@ -188,7 +188,7 @@ struct CompareView: View {
         return drawn ? pixels : nil
     }
 
-    nonisolated private static func image(from pixels: [UInt8], width: Int, height: Int) -> NSImage? {
+    nonisolated static func image(from pixels: [UInt8], width: Int, height: Int) -> NSImage? {
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
         return NSImage(cgImage: image, size: NSSize(width: width, height: height))

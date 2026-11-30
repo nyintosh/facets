@@ -78,6 +78,7 @@ struct PaneView: View {
             pane.landscape = false
             pane.unfolded = false
             pane.touchInput = nil
+            pane.customScreen = nil
             // The browser stays when the new device has it; otherwise it's the one Settings chose for that kind of device.
             if let platform = Device.named(pane.device)?.platform, !platform.browsers.contains(pane.browser) {
                 pane.browser = platform.defaultBrowser
