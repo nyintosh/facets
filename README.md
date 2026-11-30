@@ -56,8 +56,9 @@ Each page is drawn by the engine that draws it on the real device: WebKit for Sa
 - **Conditions.** Light or dark, reduced motion, a slow or missing network, and a place (its language, time zone and location), for every device at once.
 - **Compare.** Two devices, or one device before and after a change: as a swipe, side by side, or with every changed pixel marked.
 - **History.** Recent pages in the History menu, suggestions as you type, and a searchable History window.
+- **Tabs.** ⌘T opens a tab with its own site and devices; tabs and windows come back as you left them.
 - **Every device fits.** Zoom to Fit shows every page at one shared size, so all of them fit in the window; Arrange Panes packs them tightly. Drag a device by the tab on its bar to move it.
-- **Keyboard first.** ⌘L to type an address, ⌘R to reload every device, ⌘[ and ⌘] for Back and Forward, ⌥⌘I for the developer tools, ⌥⌘C for the console, ⌥⌘K to compare, ⌘Y for history, ⌘9 for Zoom to Fit.
+- **Keyboard first.** ⌘T for a new tab, ⌘L to type an address, ⌘R to reload every device, ⌘[ and ⌘] for Back and Forward, ⌥⌘I for the developer tools, ⌥⌘C for the console, ⌥⌘K to compare, ⌘Y for history, ⌘9 for Zoom to Fit.
 - **Settings** for the devices a new window offers, each platform's default browser, the search engine, showing the full address, and removing every device's cookies and caches.
 
 ## Build

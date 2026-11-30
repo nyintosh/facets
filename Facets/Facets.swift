@@ -37,9 +37,10 @@ enum ToolTab: String, CaseIterable, Identifiable {
 }
 
 /// The window's state: the site every pane shows, the panes, and how they're shown. The panes come back on the next
-/// launch, and the site too when Settings says Facets opens with the last page.
+/// launch, and the site too when Settings says Facets opens with the last page. Each tab has its own.
 @Observable
-final class Facets {
+final class Facets: Identifiable {
+    let id: UUID
     var url: URL? {
         didSet {
             save()
@@ -86,10 +87,12 @@ final class Facets {
     var toolsDevice: Pane.ID?
     /// The simulators opened from panes, which follow the page the panes show.
     var simulators: Set<String> = []
-    /// The pages this window has shown, for the History menu and window.
-    let history = History(file: URL.applicationSupportDirectory.appending(path: "Facets/History.json"))
+    /// The pages every tab has shown, for the History menu and window.
+    static let history = History(file: URL.applicationSupportDirectory.appending(path: "Facets/History.json"))
+    let history = Facets.history
     /// The sites' icons, for the address field, its suggestions and the history.
-    let favicons = Favicons(folder: URL.applicationSupportDirectory.appending(path: "Facets/Favicons"))
+    static let favicons = Favicons(folder: URL.applicationSupportDirectory.appending(path: "Facets/Favicons"))
+    let favicons = Facets.favicons
     /// Counts History › Clear History requests; the window asks how much to clear on each one.
     var clearHistoryRequests = 0
 
@@ -204,7 +207,7 @@ final class Facets {
     /// Each WebKit pane's inspector protocol; Chromium panes have theirs in their view.
     @ObservationIgnored var webKitInspectors: [Pane.ID: WebKitInspector] = [:]
 
-    private struct Saved: Codable {
+    struct Saved: Codable {
         var url: URL?
         var panes: [Pane]
         var zoomToFit: Bool
@@ -213,10 +216,9 @@ final class Facets {
         var showsTools: Bool?
     }
 
-    private static let storageKey = "facets"
-
-    init() {
-        let saved = UserDefaults.standard.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+    init(id: UUID) {
+        self.id = id
+        let saved = Session.load().tabs[id]
         url = StartPage.current == .lastPage ? saved?.url : nil
         zoomToFit = saved?.zoomToFit ?? true
         syncScrolling = saved?.syncScrolling ?? false
@@ -228,8 +230,9 @@ final class Facets {
     }
 
     private func save() {
-        let saved = Saved(url: url, panes: panes, zoomToFit: zoomToFit, syncScrolling: syncScrolling, syncInteractions: syncInteractions, showsTools: showsTools)
-        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: Self.storageKey)
+        var session = Session.load()
+        session.tabs[id] = Saved(url: url, panes: panes, zoomToFit: zoomToFit, syncScrolling: syncScrolling, syncInteractions: syncInteractions, showsTools: showsTools)
+        session.store()
     }
 
     /// Opens what was typed in the address field: a site, a local server, or a search.
@@ -267,7 +270,7 @@ final class Facets {
     }
 
     /// Settings › Privacy: every cookie and cache, in WebKit and in Chromium.
-    func removeCookiesAndCaches(then done: @escaping () -> Void) {
+    static func removeCookiesAndCaches(then done: @escaping () -> Void) {
         let types: Set<String> = [WKWebsiteDataTypeCookies, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache]
         Task {
             await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)

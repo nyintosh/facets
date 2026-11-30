@@ -5,19 +5,18 @@ import SwiftUI
 struct HistoryView: View {
     static let windowID = "history"
 
-    @Environment(Facets.self) private var facets
     @Environment(\.openWindow) private var openWindow
     @State private var selection: Set<Visit.ID> = []
     @State private var search = ""
     @State private var clearing = false
 
     var body: some View {
-        let history = facets.history
+        let history = Facets.history
         let days = History.days(history.search(search))
         Table(of: Visit.self, selection: $selection) {
             TableColumn("Website") { visit in
                 HStack(spacing: 6) {
-                    SiteIcon(favicons: facets.favicons, url: visit.url)
+                    SiteIcon(favicons: Facets.favicons, url: visit.url)
                     Text(visit.name)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -81,8 +80,7 @@ struct HistoryView: View {
     }
 
     private func open(_ visit: Visit) {
-        facets.url = visit.url
-        openWindow(id: FacetsApp.windowID)
+        Tabs.shared.open(visit.url) { openWindow(id: FacetsApp.windowID) }
     }
 
     /// Today, Yesterday, then the day in full.
@@ -117,7 +115,7 @@ struct HistoryMenuItems: View {
         }
         Divider()
         Button("Clear History…") {
-            openWindow(id: FacetsApp.windowID)
+            Tabs.shared.show(facets)
             facets.clearHistoryRequests += 1
         }
             .disabled(facets.history.visits.isEmpty)
@@ -125,8 +123,7 @@ struct HistoryMenuItems: View {
 
     private func item(_ visit: Visit) -> some View {
         Button {
-            facets.url = visit.url
-            openWindow(id: FacetsApp.windowID)
+            Tabs.shared.open(visit.url) { openWindow(id: FacetsApp.windowID) }
         } label: {
             let name = visit.name.count > Self.nameLimit ? visit.name.prefix(Self.nameLimit) + "…" : visit.name
             if let icon = facets.favicons.icon(for: visit.url) {
@@ -140,7 +137,6 @@ struct HistoryMenuItems: View {
 
 /// Asks how much history to clear, like Safari's Clear History.
 struct ClearHistorySheet: View {
-    @Environment(Facets.self) private var facets
     @Environment(\.dismiss) private var dismiss
     @State private var range = Range.lastHour
 
@@ -182,10 +178,10 @@ struct ClearHistorySheet: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Clear History") {
-                    facets.history.clear(since: range.start)
+                    Facets.history.clear(since: range.start)
                     // With all of the history gone, so are the icons kept for it.
                     if range == .all {
-                        facets.favicons.removeAll()
+                        Facets.favicons.removeAll()
                     }
                     dismiss()
                 }

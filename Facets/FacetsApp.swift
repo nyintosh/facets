@@ -6,17 +6,23 @@ struct FacetsApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     static let windowID = "main"
 
-    @State private var facets = Facets()
+    @State private var tabs = Tabs.shared
 
     var body: some Scene {
-        Window("Facets", id: Self.windowID) {
-            ContentView()
-                .environment(facets)
+        // Facets brings its tabs back itself (`Tabs`), the same ones whatever the system's window restoration.
+        WindowGroup("Facets", id: Self.windowID) {
+            FacetsWindow()
                 .frame(minWidth: 720, minHeight: 480)
         }
         .defaultSize(width: 1440, height: 900)
+        .restorationBehavior(.disabled)
         .commands {
-            FacetsCommands(facets: facets)
+            CommandGroup(after: .newItem) {
+                NewTabCommand()
+            }
+            if let front = tabs.front {
+                FacetsCommands(facets: front)
+            }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { appDelegate.updater.checkForUpdates(nil) }
             }
@@ -24,21 +30,26 @@ struct FacetsApp: App {
 
         Window("History", id: HistoryView.windowID) {
             HistoryView()
-                .environment(facets)
                 .frame(minWidth: 560, minHeight: 320)
         }
         .defaultSize(width: 820, height: 560)
 
         Window("Compare", id: CompareView.windowID) {
-            CompareView()
-                .environment(facets)
+            Group {
+                if let front = tabs.front {
+                    CompareView()
+                        .environment(front)
+                } else {
+                    ContentUnavailableView("No Devices", systemImage: "macwindow", description: Text("Open a Facets window to compare its devices."))
+                }
+            }
                 .frame(minWidth: 640, minHeight: 420)
         }
         .defaultSize(width: 1100, height: 760)
 
         Settings {
             SettingsView()
-                .environment(facets)
+                .environment(tabs.front)
         }
     }
 }
@@ -53,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Tabs.shared.quit()
         Chromium.closeAllBrowsers { sender.reply(toApplicationShouldTerminate: true) }
         // A browser that never closes must not keep the app from quitting: it has been seen to happen, for a reason
         // not yet found. Past this long the app leaves anyway, without Chromium's own shutdown. The clock runs off the
@@ -67,6 +79,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Chromium.stop()
+    }
+}
+
+/// File › New Tab (⌘T, Safari's): a new tab after the one in front, or a new window when none is open.
+struct NewTabCommand: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("New Tab") {
+            Tabs.shared.joinNext()
+            openWindow(id: FacetsApp.windowID)
+        }
+            .keyboardShortcut("t")
     }
 }
 

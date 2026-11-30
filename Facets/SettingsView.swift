@@ -100,14 +100,14 @@ struct SettingsView: View {
 }
 
 private struct GeneralSettings: View {
-    @Environment(Facets.self) private var facets
+    /// The tab in front, whose Zoom to Fit this switches; nil while no window is open.
+    @Environment(Facets.self) private var facets: Facets?
     @AppStorage(StartPage.key) private var startPage = StartPage.empty
     @AppStorage(SearchEngine.key) private var searchEngine = SearchEngine.google
     @AppStorage(AddressField.showsFullAddressKey) private var showsFullAddress = false
     @AppStorage(Capture.folderKey) private var screenshotFolder = URL.downloadsDirectory.path
 
     var body: some View {
-        @Bindable var facets = facets
         Form {
             Section {
                 Picker("Facets opens with", selection: $startPage) {
@@ -144,7 +144,8 @@ private struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Zoom to Fit", isOn: $facets.zoomToFit)
+                Toggle("Zoom to Fit", isOn: Binding { facets?.zoomToFit ?? true } set: { facets?.zoomToFit = $0 })
+                    .disabled(facets == nil)
             } footer: {
                 Text("Every page at one shared size, so all of them fit in the window at once. Turned off, pages are at actual size and the window scrolls.")
                     .foregroundStyle(.secondary)
@@ -157,7 +158,8 @@ private struct GeneralSettings: View {
 }
 
 private struct DeviceSettings: View {
-    @Environment(Facets.self) private var facets
+    /// The tab in front, whose devices can become the defaults; nil while no window is open.
+    @Environment(Facets.self) private var facets: Facets?
     @State private var devices = DeviceDefaults.devices
     @State private var browsers: [String: String] = [:]
 
@@ -178,8 +180,8 @@ private struct DeviceSettings: View {
                     }
                     .fixedSize()
                     Spacer()
-                    Button("Use Current Devices") { save(devices: facets.panes.map(\.device)) }
-                        .disabled(facets.panes.isEmpty)
+                    Button("Use Current Devices") { save(devices: facets?.panes.map(\.device) ?? []) }
+                        .disabled(facets?.panes.isEmpty ?? true)
                 }
             } header: {
                 Text("Default Devices")
@@ -224,7 +226,6 @@ private struct DeviceSettings: View {
 }
 
 private struct PrivacySettings: View {
-    @Environment(Facets.self) private var facets
     @State private var confirming = false
     @State private var status: String?
 
@@ -237,7 +238,7 @@ private struct PrivacySettings: View {
                 .confirmationDialog("Remove all cookies and caches?", isPresented: $confirming) {
                     Button("Remove", role: .destructive) {
                         status = "Removing…"
-                        facets.removeCookiesAndCaches { status = "Cookies and caches removed." }
+                        Facets.removeCookiesAndCaches { status = "Cookies and caches removed." }
                     }
                 } message: {
                     Text("Every site in every pane forgets you, and you'll need to sign in again. You can't undo this.")

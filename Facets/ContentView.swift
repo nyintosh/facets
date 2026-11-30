@@ -125,7 +125,7 @@ struct ContentView: View {
             }
         }
         .background(Color(nsColor: .underPageBackgroundColor))
-        .navigationTitle(facets.siteName ?? "New Window")
+        .navigationTitle(facets.siteName ?? "New Tab")
         .toolbar(removing: .title)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         // Like a new Safari window, a window with no site open starts in the address field, ready to type.
