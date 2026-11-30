@@ -239,6 +239,8 @@ struct DetachedTools: View {
             ToolsDock()
                 .environment(facets)
                 .navigationTitle(facets.siteName.map { "Developer Tools — \($0)" } ?? "Developer Tools")
+                // As for tabs: no AppKit window state, which would keep SwiftUI from opening a window at launch.
+                .background(WindowReader { $0.isRestorable = false })
                 .onDisappear {
                     // Closed by the person, not by Facets hiding them, moving them back or quitting.
                     if !Tabs.shared.quitting, Tabs.shared.open[id] != nil, facets.showsTools, placement == .detached {
