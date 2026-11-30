@@ -6,6 +6,10 @@ struct ContentView: View {
     @State private var room = CGSize.zero
     @State private var windowWidth: CGFloat = 0
     @AppStorage(ToolsDock.heightKey) private var toolsHeight = 240.0
+    @AppStorage(ToolsDock.widthKey) private var toolsWidth = 480.0
+    @AppStorage(ToolsDock.placementKey) private var toolsPlacement = ToolsDock.Placement.bottom
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var clearingHistory = false
     /// The pane being dragged by its handle, where the pointer is (its preview follows it), and where the pane goes
     /// if it's dropped there. Nothing else moves until the drop.
@@ -119,9 +123,21 @@ struct ContentView: View {
             .animation(Motion.quick, value: facets.notice)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if facets.showsTools {
+            if facets.showsTools, toolsPlacement == .bottom {
                 ToolsDock()
-                    .transition(Motion.rise)
+                    .transition(Motion.slide(from: .bottom))
+            }
+        }
+        .safeAreaInset(edge: .leading, spacing: 0) {
+            if facets.showsTools, toolsPlacement == .left {
+                ToolsDock()
+                    .transition(Motion.slide(from: .leading))
+            }
+        }
+        .safeAreaInset(edge: .trailing, spacing: 0) {
+            if facets.showsTools, toolsPlacement == .right {
+                ToolsDock()
+                    .transition(Motion.slide(from: .trailing))
             }
         }
         .background(Color(nsColor: .underPageBackgroundColor))
@@ -194,11 +210,26 @@ struct ContentView: View {
         }
         .onChange(of: facets.arrangeRequests) { repack(arrange) }
         .onChange(of: facets.zoomToFit) { repack {} }
-        // The tools grow or shrink to take the height under the panes, which keep the size they have.
+        // The tools grow or shrink to take the room beside the panes, which keep the size they have.
         .onChange(of: facets.fitToolsRequests) {
-            let unused = room.height - layout(in: room).size.height
+            let used = layout(in: room).size
             withAnimation(Motion.layout) {
-                toolsHeight = max(toolsHeight + unused, ToolsDock.heights.lowerBound)
+                switch toolsPlacement {
+                case .bottom:
+                    toolsHeight = max(toolsHeight + room.height - used.height, ToolsDock.heights.lowerBound)
+                case .left, .right:
+                    toolsWidth = max(toolsWidth + room.width - used.width, ToolsDock.widths.lowerBound)
+                case .detached:
+                    break
+                }
+            }
+        }
+        // Detached, the tools are a window of this tab's, open while they show.
+        .onChange(of: facets.showsTools && toolsPlacement == .detached, initial: true) { _, detached in
+            if detached {
+                openWindow(id: ToolsDock.windowID, value: facets.id)
+            } else {
+                dismissWindow(id: ToolsDock.windowID, value: facets.id)
             }
         }
         .onChange(of: facets.clearHistoryRequests) { clearingHistory = true }

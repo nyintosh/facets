@@ -32,9 +32,9 @@ enum Motion {
         )
     }
 
-    /// How the developer tools enter and leave: up from the bottom edge.
-    static var rise: AnyTransition {
-        reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    /// How the developer tools enter and leave: in from the edge they're docked to.
+    static func slide(from edge: Edge) -> AnyTransition {
+        reduced ? .opacity : .move(edge: edge).combined(with: .opacity)
     }
 
     // Read from the system, so menu commands, which have no SwiftUI environment, follow it too.

@@ -28,6 +28,15 @@ struct FacetsApp: App {
             }
         }
 
+        WindowGroup("Developer Tools", id: ToolsDock.windowID, for: UUID.self) { $id in
+            if let id {
+                DetachedTools(id: id)
+                    .frame(minWidth: 480, minHeight: 240)
+            }
+        }
+        .defaultSize(width: 1000, height: 420)
+        .restorationBehavior(.disabled)
+
         Window("History", id: HistoryView.windowID) {
             HistoryView()
                 .frame(minWidth: 560, minHeight: 320)
@@ -98,6 +107,7 @@ struct NewTabCommand: View {
 /// Every toolbar action is also a menu bar command (HIG, Toolbars › macOS), with the usual browser shortcuts.
 struct FacetsCommands: Commands {
     @Bindable var facets: Facets
+    @AppStorage(ToolsDock.placementKey) private var toolsPlacement = ToolsDock.Placement.bottom
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -135,6 +145,9 @@ struct FacetsCommands: Commands {
                 withAnimation(Motion.layout) { facets.showsTools.toggle() }
             }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+            Picker("Dock Side", selection: $toolsPlacement.animation(Motion.layout)) {
+                ForEach(ToolsDock.Placement.allCases) { Text($0.title).tag($0) }
+            }
             Button("Show Console") {
                 withAnimation(Motion.layout) { facets.showTools(.console, for: facets.toolsDevice) }
             }

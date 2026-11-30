@@ -38,6 +38,8 @@ final class Tabs {
 
     /// The tab in front; nil while no Facets window is open.
     private(set) var front: Facets?
+    /// Every open tab, by its id, for the windows that belong to one (its detached developer tools).
+    private(set) var open: [UUID: Facets] = [:]
     @ObservationIgnored private var windows: [UUID: NSWindow] = [:]
     @ObservationIgnored private var observers: [UUID: [NSObjectProtocol]] = [:]
     /// The last session's tabs still to open, in order; the first window takes the first.
@@ -49,7 +51,7 @@ final class Tabs {
     @ObservationIgnored private var nextJoins: UUID?
     /// A page for the next tab that opens, from the history when no window was open.
     @ObservationIgnored private var nextURL: URL?
-    @ObservationIgnored private var quitting = false
+    @ObservationIgnored private(set) var quitting = false
 
     private init() {
         let groups = Session.load().windows.filter { !$0.isEmpty }
@@ -62,14 +64,18 @@ final class Tabs {
     }
 
     /// The tab a window opens with: the last session's, in order, at launch; then a new one.
-    func nextID() -> UUID {
-        if !waiting.isEmpty {
-            return waiting.removeFirst()
+    func makeTab() -> Facets {
+        let id: UUID
+        if waiting.isEmpty {
+            id = UUID()
+            joins[id] = nextJoins
+            nextJoins = nil
+        } else {
+            id = waiting.removeFirst()
         }
-        let id = UUID()
-        joins[id] = nextJoins
-        nextJoins = nil
-        return id
+        let facets = Facets(id: id)
+        open[id] = facets
+        return facets
     }
 
     /// How many more windows the first one opens at launch, for the rest of the last session's tabs; then none.
@@ -137,6 +143,7 @@ final class Tabs {
 
     private func closed(_ id: UUID) {
         windows[id] = nil
+        open[id] = nil
         observers.removeValue(forKey: id)?.forEach(NotificationCenter.default.removeObserver)
         if front?.id == id {
             front = nil
@@ -161,8 +168,8 @@ final class Tabs {
         }
         var session = Session.load()
         session.windows = groups
-        let open = Set(groups.joined())
-        session.tabs = session.tabs.filter { open.contains($0.key) }
+        let saved = Set(groups.joined())
+        session.tabs = session.tabs.filter { saved.contains($0.key) }
         session.store()
     }
 }
@@ -180,7 +187,7 @@ struct FacetsWindow: View {
         } else {
             Color.clear
                 .onAppear {
-                    facets = Facets(id: Tabs.shared.nextID())
+                    facets = Tabs.shared.makeTab()
                     for _ in 0..<Tabs.shared.launchCount() {
                         openWindow(id: FacetsApp.windowID)
                     }
@@ -213,6 +220,31 @@ private struct WindowReader: NSViewRepresentable {
             if let window {
                 found(window)
             }
+        }
+    }
+}
+
+/// A tab's developer tools in a window of their own (Detach into Separate Window). Closing the window hides the tools;
+/// the window closes with its tab.
+struct DetachedTools: View {
+    let id: UUID
+    @Environment(\.dismissWindow) private var dismissWindow
+    @AppStorage(ToolsDock.placementKey) private var placement = ToolsDock.Placement.bottom
+
+    var body: some View {
+        if let facets = Tabs.shared.open[id] {
+            ToolsDock()
+                .environment(facets)
+                .navigationTitle(facets.siteName.map { "Developer Tools — \($0)" } ?? "Developer Tools")
+                .onDisappear {
+                    // Closed by the person, not by Facets hiding them, moving them back or quitting.
+                    if !Tabs.shared.quitting, Tabs.shared.open[id] != nil, facets.showsTools, placement == .detached {
+                        facets.showsTools = false
+                    }
+                }
+        } else {
+            Color.clear
+                .onAppear { dismissWindow() }
         }
     }
 }

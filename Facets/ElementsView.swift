@@ -14,6 +14,8 @@ struct ElementsPlace {
 /// a row highlights its element on the page, drawn by the engine over the page, never added to it.
 struct ElementsView: View {
     @Environment(Facets.self) private var facets
+    /// Whether the side panel goes under the rest, the tools being taller than wide.
+    @Environment(\.toolsStacked) private var stacked
     let pane: Pane
     let filter: String
 
@@ -56,7 +58,7 @@ struct ElementsView: View {
 
     var body: some View {
         let tree = facets.domTrees[pane.id]
-        HStack(spacing: 0) {
+        (stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
           VStack(spacing: 0) {
             ScrollViewReader { scroller in
                 ScrollView([.vertical, .horizontal]) {
@@ -116,9 +118,13 @@ struct ElementsView: View {
                 breadcrumbs(to: trailEnd.flatMap { Self.isAncestor(selection, of: $0, in: tree) ? $0 : nil } ?? selection, selected: selection, in: tree)
             }
           }
-            SideDivider(width: $stylesWidth, range: Self.stylesWidths, sideLeads: false) { Self.usualStylesWidth }
+            if stacked {
+                Divider()
+            } else {
+                SideDivider(width: $stylesWidth, range: Self.stylesWidths, sideLeads: false) { Self.usualStylesWidth }
+            }
             StylesView(pane: pane, node: selection.flatMap { tree?.nodes[$0] }, path: selection.flatMap { tree?.selector(for: $0) }, forced: selection.flatMap { forced[$0] } ?? [], filter: filter)
-                .frame(width: stylesWidth)
+                .frame(width: stacked ? nil : stylesWidth)
         }
         // The document is asked for when the tab shows it, and again after the page loads another, once that page
         // has loaded: asked for sooner, the document comes back still empty.

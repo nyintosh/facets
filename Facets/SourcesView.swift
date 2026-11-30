@@ -11,6 +11,8 @@ struct SourcesPlace {
 /// every device at once), and, while the page is stopped, where it stopped, how it got there and its variables.
 struct SourcesView: View {
     @Environment(Facets.self) private var facets
+    /// Whether the side panel goes under the rest, the tools being taller than wide.
+    @Environment(\.toolsStacked) private var stacked
     let pane: Pane
     let filter: String
 
@@ -132,16 +134,22 @@ struct SourcesView: View {
                 // The longest name at its depth in the outline.
                 Self.fittedWidth(SourceNode.outline(scripts), depth: 0, opened: opened)
             }
-            VStack(spacing: 0) {
-                controls(paused: pause != nil)
-                Divider()
-                source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil, in: frame?.scriptID == scriptID ? frame : nil, revealed: revealed.flatMap { $0.script == scriptID ? text?.shownLine(forLine: $0.line, column: 0) : nil })
-            }
-            if let pause {
-                SideDivider(width: $stopWidth, range: Self.sideWidths, sideLeads: false) { Self.usualStopWidth }
-                stopped(pause, frame: frame)
-                    .frame(width: stopWidth)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            (stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
+                VStack(spacing: 0) {
+                    controls(paused: pause != nil)
+                    Divider()
+                    source(script, stoppedAt: frame?.scriptID == scriptID ? frame.flatMap { text?.shownLine(forLine: $0.line, column: $0.column) } : nil, in: frame?.scriptID == scriptID ? frame : nil, revealed: revealed.flatMap { $0.script == scriptID ? text?.shownLine(forLine: $0.line, column: 0) : nil })
+                }
+                if let pause {
+                    if stacked {
+                        Divider()
+                    } else {
+                        SideDivider(width: $stopWidth, range: Self.sideWidths, sideLeads: false) { Self.usualStopWidth }
+                    }
+                    stopped(pause, frame: frame)
+                        .frame(width: stacked ? nil : stopWidth)
+                        .transition(.move(edge: stacked ? .bottom : .trailing).combined(with: .opacity))
+                }
             }
         }
         .animation(Motion.quick, value: pause == nil)

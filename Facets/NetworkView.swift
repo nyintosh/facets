@@ -5,6 +5,8 @@ import WebKit
 /// ran. Selecting one shows its headers and response beside the list.
 struct NetworkView: View {
     @Environment(Facets.self) private var facets
+    /// Whether the side panel goes under the rest, the tools being taller than wide.
+    @Environment(\.toolsStacked) private var stacked
     /// The device shown; every device when nil.
     let shown: Pane?
     let filter: String
@@ -42,7 +44,7 @@ struct NetworkView: View {
         let rows = rows
         // The waterfall runs from the first request's start to the last one's end.
         let span = max(rows.map { $0.request.end ?? $0.request.start }.max() ?? 0, 0.001)
-        HStack(spacing: 0) {
+        (stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
             VStack(spacing: 0) {
                 Table(rows, selection: Binding { selection } set: { selection = $0 }, sortOrder: $sortOrder) {
                     TableColumn("Name", value: \.request.name) { row in
@@ -135,10 +137,14 @@ struct NetworkView: View {
                 summary(rows)
             }
             if let row = rows.first(where: { $0.id == selection }) {
-                SideDivider(width: $detailWidth, range: Self.detailWidths, sideLeads: false) { Self.usualDetailWidth }
+                if stacked {
+                    Divider()
+                } else {
+                    SideDivider(width: $detailWidth, range: Self.detailWidths, sideLeads: false) { Self.usualDetailWidth }
+                }
                 NetworkDetail(row: row) { selection = nil }
-                    .frame(width: detailWidth)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .frame(width: stacked ? nil : detailWidth)
+                    .transition(.move(edge: stacked ? .bottom : .trailing).combined(with: .opacity))
             }
         }
         .animation(Motion.quick, value: selection == nil)
