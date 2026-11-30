@@ -277,25 +277,24 @@ enum MCPTools {
             return text(lines.joined(separator: "\n"))
         case "snapshot":
             guard facets.url != nil else { return failure("No page is open; open one first.") }
-            var parts: [String] = []
-            for pane in panes {
-                let tree = await evaluate(snapshotScript, in: pane, facets)
-                parts.append("\(pane.device), \(pane.browser):\n" + (tree ?? "(the page couldn’t be read)"))
+            let parts = await perDevice(panes) { pane in
+                "\(pane.device), \(pane.browser):\n" + ((await evaluate(snapshotScript, in: pane, facets)) ?? "(the page couldn’t be read)")
             }
             return text(parts.joined(separator: "\n\n"))
         case "click", "hover":
             var lines: [String] = []
             for pane in panes {
                 switch await point(arguments, in: pane, facets) {
-                case .success(let point):
+                case .success(let target):
+                    let point = target.point
                     if tool == "click" {
                         await facets.click(at: point, in: pane, count: arguments["double"] as? Bool == true ? 2 : 1)
-                        lines.append("\(pane.device), \(pane.browser): \(pane.usesTouch ? "tapped" : "clicked") at \(Int(point.x)), \(Int(point.y))")
+                        lines.append("\(pane.device), \(pane.browser): \(pane.usesTouch ? "tapped" : "clicked") at \(Int(point.x)), \(Int(point.y))" + target.note)
                     } else if pane.usesTouch {
                         lines.append("\(pane.device), \(pane.browser): in touch mode, which has no hover")
                     } else {
                         let real = await facets.hover(at: point, in: pane)
-                        lines.append("\(pane.device), \(pane.browser): pointed at \(Int(point.x)), \(Int(point.y))" + (real ? "" : " (Safari devices: the hover events were made in the page, since WebKit takes no pointer moves from an app; :hover styles don't apply)"))
+                        lines.append("\(pane.device), \(pane.browser): pointed at \(Int(point.x)), \(Int(point.y))" + target.note + (real ? "" : " (Safari devices: the hover events were made in the page, since WebKit takes no pointer moves from an app; :hover styles don't apply)"))
                     }
                 case .failure(let reason):
                     lines.append("\(pane.device), \(pane.browser): \(reason.text)")
@@ -309,11 +308,16 @@ enum MCPTools {
             var lines: [String] = []
             for pane in panes {
                 if focuses {
-                    guard case .success(let point) = await point(arguments, in: pane, facets) else {
-                        lines.append("\(pane.device), \(pane.browser): the element isn’t there")
+                    switch await point(arguments, in: pane, facets) {
+                    case .success(let target):
+                        await facets.click(at: target.point, in: pane)
+                        if let onTop = target.onTop {
+                            lines.append("\(pane.device), \(pane.browser): \(onTop) is on top of the field, so the typing may not reach it")
+                        }
+                    case .failure(let reason):
+                        lines.append("\(pane.device), \(pane.browser): \(reason.text)")
                         continue
                     }
-                    await facets.click(at: point, in: pane)
                 }
                 if arguments["clear"] as? Bool == true {
                     _ = await evaluate("document.activeElement?.select?.(); 'ok'", in: pane, facets)
@@ -324,7 +328,7 @@ enum MCPTools {
                 }
             }
             try? await Task.sleep(for: settle)
-            for pane in panes where !lines.contains(where: { $0.hasPrefix("\(pane.device), \(pane.browser):") }) {
+            for pane in panes where !lines.contains(where: { $0.hasPrefix("\(pane.device), \(pane.browser):") && !$0.hasSuffix("may not reach it") }) {
                 let value = await evaluate("(el => el?.matches('input, textarea, select') ? el.value : el?.isContentEditable ? el.textContent : null)(document.activeElement)?.slice(0, 200) ?? null", in: pane, facets)
                 lines.append("\(pane.device), \(pane.browser): typed; " + (value.map { "the focused field holds “\($0)”" } ?? "no field has the focus"))
             }
@@ -456,12 +460,11 @@ enum MCPTools {
               }
             })()
             """
-            var lines: [String] = []
-            for pane in panes {
+            let lines = await perDevice(panes) { pane in
                 let value: String = await withCheckedContinuation { done in
                     facets.evaluateAsync(script, in: pane.id) { done.resume(returning: $0 as? String ?? "(no value)") }
                 }
-                lines.append("\(pane.device), \(pane.browser): \(value)")
+                return "\(pane.device), \(pane.browser): \(value)"
             }
             return text(lines.joined(separator: "\n"))
         case "storage":
@@ -473,25 +476,20 @@ enum MCPTools {
             return text("Cleared \(facets.siteName ?? "the site")’s cookies, storage and caches on every device. Reload to start the page afresh.")
         case "audit":
             guard facets.url != nil else { return failure("No page is open; open one first.") }
-            var parts: [String] = []
-            for pane in panes {
+            let parts = await perDevice(panes) { pane in
                 let issues: [AuditIssue]? = await withCheckedContinuation { done in
                     facets.audit(pane.id) { done.resume(returning: $0) }
                 }
-                guard let issues else {
-                    parts.append("\(pane.device), \(pane.browser): the audit couldn’t run.")
-                    continue
-                }
+                guard let issues else { return "\(pane.device), \(pane.browser): the audit couldn’t run." }
                 let found = issues.sorted { $0.impact < $1.impact }.map { issue in
                     "  \(issue.impact.rawValue): \(issue.id): \(issue.help) (\(issue.helpURL))\n" + issue.elements.prefix(10).map { "    \($0.target): \($0.summary.split(whereSeparator: \.isWhitespace).joined(separator: " "))" }.joined(separator: "\n")
                 }
-                parts.append("\(pane.device), \(pane.browser): " + (found.isEmpty ? "no problems found." : "\(found.count) rules broken\n" + found.joined(separator: "\n")))
+                return "\(pane.device), \(pane.browser): " + (found.isEmpty ? "no problems found." : "\(found.count) rules broken\n" + found.joined(separator: "\n"))
             }
             return text(parts.joined(separator: "\n\n"))
         case "performance":
             guard facets.url != nil else { return failure("No page is open; open one first.") }
-            var parts: [String] = []
-            for pane in panes {
+            let parts = await perDevice(panes) { pane in
                 let json: String? = await withCheckedContinuation { done in
                     facets.evaluateAsync(PageTimings.script, in: pane.id) { done.resume(returning: $0 as? String) }
                 }
@@ -499,7 +497,7 @@ enum MCPTools {
                 let lines = PageTimings.Metric.allCases.map { metric in
                     "  \(metric.rawValue): " + (values[metric].map { PageTimings.text($0, metric.unit) } ?? "not measured")
                 }
-                parts.append("\(pane.device), \(pane.browser):\n" + lines.joined(separator: "\n"))
+                return "\(pane.device), \(pane.browser):\n" + lines.joined(separator: "\n")
             }
             return text(parts.joined(separator: "\n\n"))
         case "set_conditions":
@@ -660,16 +658,71 @@ enum MCPTools {
     }
 
     /// Where input goes on a device: the middle of the element, scrolled into view first, or the point given.
-    private static func point(_ arguments: [String: Any], in pane: Pane, _ facets: Facets) async -> Result<CGPoint, Missing> {
+    /// Where input goes, and what's on top there when it isn't the element named (an overlay, a splash screen).
+    private struct Target {
+        var point: CGPoint
+        var onTop: String?
+        /// For a point given, the element there.
+        var under: String?
+
+        /// How the result says what the input reached.
+        var note: String {
+            onTop.map { " — but \($0) is on top there, so that’s what got it" } ?? under.map { " (on \($0))" } ?? ""
+        }
+    }
+
+    /// Where input goes on a device: the middle of the element, scrolled into view first, or the point given. An
+    /// element still outside the view (moving, say) is tried again a few times, then refused.
+    private static func point(_ arguments: [String: Any], in pane: Pane, _ facets: Facets) async -> Result<Target, Missing> {
         if let x = arguments["x"] as? Double, let y = arguments["y"] as? Double {
-            return .success(CGPoint(x: x, y: y))
+            let under = await evaluate("(el => el ? \(describe) : null)(document.elementFromPoint(\(x), \(y)))", in: pane, facets)
+            return .success(Target(point: CGPoint(x: x, y: y), under: under))
         }
         guard let element = elementScript(arguments) else { return .failure(Missing(text: "name an element (ref or selector) or a point (x and y)")) }
-        let found = await evaluate("(el => { if (!el) return 'missing'; el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); if (!r.width && !r.height) return 'hidden'; return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })(\(element))", in: pane, facets)
-        guard let found, let numbers = try? JSONSerialization.jsonObject(with: Data(found.utf8)) as? [Double], numbers.count == 2 else {
-            return .failure(Missing(text: found == "hidden" ? "the element has no box to point at (hidden)" : "the element isn’t there"))
+        let script = """
+        (el => {
+          if (!el) return 'missing';
+          el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+          const r = el.getBoundingClientRect();
+          if (!r.width && !r.height) return 'hidden';
+          const x = r.x + r.width / 2, y = r.y + r.height / 2;
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return JSON.stringify({ x, y, outside: innerWidth + ' × ' + innerHeight });
+          const top = document.elementFromPoint(x, y);
+          return JSON.stringify({ x, y, onTop: top && top !== el && !el.contains(top) ? (el => \(describe))(top) : null });
+        })(\(element))
+        """
+        var answer: [String: Any] = [:]
+        for attempt in 0..<outsideRetries {
+            let found = await evaluate(script, in: pane, facets)
+            guard let found, let object = try? JSONSerialization.jsonObject(with: Data(found.utf8)) as? [String: Any] else {
+                return .failure(Missing(text: found == "hidden" ? "the element has no box to point at (hidden)" : "the element isn’t there"))
+            }
+            answer = object
+            guard object["outside"] != nil, attempt < outsideRetries - 1 else { break }
+            try? await Task.sleep(for: settle)
         }
-        return .success(CGPoint(x: numbers[0], y: numbers[1]))
+        let point = CGPoint(x: answer["x"] as? Double ?? 0, y: answer["y"] as? Double ?? 0)
+        if let view = answer["outside"] as? String {
+            return .failure(Missing(text: "the element’s middle is at \(Int(point.x)), \(Int(point.y)), outside the \(view) view even after scrolling (it may still be moving); nothing was sent"))
+        }
+        return .success(Target(point: point, onTop: answer["onTop"] as? String))
+    }
+
+    /// How many times a point is looked for while the element is outside the view.
+    private static let outsideRetries = 4
+
+    /// JavaScript naming an element `el` briefly, as <div#id.class>.
+    private static let describe = "'<' + el.localName + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 2).map(c => '.' + c).join('') + '>'"
+
+    /// Does the same on every device at once, giving the answers in the devices' order.
+    private static func perDevice(_ panes: [Pane], _ work: @escaping (Pane) async -> String) async -> [String] {
+        // Started together, each waits on its own device's page at the same time as the others.
+        let tasks = panes.map { pane in Task { await work(pane) } }
+        var answers: [String] = []
+        for task in tasks {
+            answers.append(await task.value)
+        }
+        return answers
     }
 
     /// Runs JavaScript in a device's page and gives what it returns as text.

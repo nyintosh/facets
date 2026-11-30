@@ -181,6 +181,7 @@ final class MCPListener {
 
     private let server: MCP.Server
     private var listener: NWListener?
+    private var activity: NSObjectProtocol?
     /// What the listener is doing, for Settings: nil while stopped.
     private(set) var state: String?
     var stateChanged: () -> Void = {}
@@ -194,6 +195,14 @@ final class MCPListener {
         listener?.cancel()
         listener = nil
         state = nil
+        // While agents may drive Facets, macOS doesn't nap it in the background: WebKit draws pages, and runs their
+        // timers and frames, from the app's own process.
+        if port == nil, let activity {
+            ProcessInfo.processInfo.endActivity(activity)
+            self.activity = nil
+        } else if port != nil, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Agents drive pages over MCP")
+        }
         guard let port, let endpointPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else {
             return stateChanged()
         }

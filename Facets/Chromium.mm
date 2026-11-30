@@ -120,6 +120,19 @@ class App : public CefApp, public CefBrowserProcessHandler {
   public:
     CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
 
+    // Pages keep running at full speed behind other windows and with Facets in the background, as on a device
+    // someone is looking at: Facets shows pages side by side, and agents drive them while it isn't in front.
+    void OnBeforeCommandLineProcessing(const CefString &process_type, CefRefPtr<CefCommandLine> command_line) override {
+        if (!process_type.empty()) {
+            return;
+        }
+        command_line->AppendSwitch("disable-renderer-backgrounding");
+        command_line->AppendSwitch("disable-background-timer-throttling");
+        command_line->AppendSwitch("disable-backgrounding-occluded-windows");
+        std::string disabled = command_line->GetSwitchValue("disable-features").ToString();
+        command_line->AppendSwitchWithValue("disable-features", (disabled.empty() ? "" : disabled + ",") + "MacWebContentsOcclusion,CalculateNativeWinOcclusion");
+    }
+
     // Called on any thread.
     void OnScheduleMessagePumpWork(int64_t delay) override {
         dispatch_async(dispatch_get_main_queue(), ^{ SchedulePump(delay); });

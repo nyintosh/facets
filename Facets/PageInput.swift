@@ -85,7 +85,13 @@ extension Facets {
             // waiting for that answer turns into a long press.
             post("Input.dispatchMouseEvent", ["type": "mouseMoved", "x": point.x, "y": point.y], to: view)
             post("Input.dispatchMouseEvent", ["type": "mousePressed", "x": point.x, "y": point.y, "button": "left", "clickCount": count], to: view)
-            await send("Input.dispatchMouseEvent", ["type": "mouseReleased", "x": point.x, "y": point.y, "button": "left", "clickCount": count], to: pane.id)
+            let release: [String: Any] = ["type": "mouseReleased", "x": point.x, "y": point.y, "button": "left", "clickCount": count]
+            // A tap's release is answered only once Chromium has decided it isn't a double tap, so it isn't awaited.
+            if pane.usesTouch {
+                post("Input.dispatchMouseEvent", release, to: view)
+            } else {
+                await send("Input.dispatchMouseEvent", release, to: pane.id)
+            }
         } else if let webView = webViews[pane.id] {
             mouse([.mouseMoved, .leftMouseDown, .leftMouseUp], at: point, in: webView, clickCount: count)
         }
