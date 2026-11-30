@@ -93,6 +93,9 @@ final class Tabs {
     func register(_ facets: Facets, in window: NSWindow) {
         guard windows[facets.id] !== window else { return }
         windows[facets.id] = window
+        // Facets reopens its tabs itself. Window state AppKit kept, after a crash say, would make SwiftUI skip the
+        // first window at launch while restoring none.
+        window.isRestorable = false
         if let before = joins.removeValue(forKey: facets.id), let beforeWindow = windows[before], beforeWindow !== window {
             beforeWindow.addTabbedWindow(window, ordered: .above)
             window.makeKeyAndOrderFront(nil)
