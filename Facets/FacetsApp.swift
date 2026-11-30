@@ -74,15 +74,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MCPTools.apply()
-        // A mouse's back and forward buttons go Back and Forward on every device of the tab under the pointer, as in
-        // a browser; the panes never see them, so none goes twice.
-        NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { event in
-            guard let window = event.window, let facets = Tabs.shared.tab(in: window) else { return event }
-            switch event.buttonNumber {
-            case Self.backButton: facets.goBack()
-            case Self.forwardButton: facets.goForward()
-            default: return event
+        // Back and Forward from a mouse or trackpad, as in Safari, go to every device of the tab they happen in; the
+        // panes never see them, so none goes twice.
+        NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .swipe, .keyDown]) { event in
+            guard let window = event.window, let facets = Tabs.shared.tab(in: window), let back = Self.goesBack(event) else { return event }
+            if back {
+                facets.goBack()
+            } else {
+                facets.goForward()
             }
+            return nil
+        }
+    }
+
+    /// Whether an event means Back (true) or Forward (false), or neither (nil): a mouse's fourth or fifth button, a
+    /// swipe (from a trackpad, or a mouse's own software, as Logitech's sends for its back and forward buttons), or ⌘[
+    /// and ⌘], which a page with focus would otherwise take before the menu does.
+    private static func goesBack(_ event: NSEvent) -> Bool? {
+        switch event.type {
+        case .otherMouseDown:
+            return [backButton: true, forwardButton: false][event.buttonNumber]
+        case .swipe:
+            // WebKit's convention: a swipe to the right goes back.
+            return event.deltaX > 0 ? true : event.deltaX < 0 ? false : nil
+        case .keyDown:
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return nil }
+            return ["[": true, "]": false][event.charactersIgnoringModifiers ?? ""]
+        default:
             return nil
         }
     }
