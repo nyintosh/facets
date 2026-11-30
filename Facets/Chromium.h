@@ -33,6 +33,9 @@ NS_SWIFT_UI_ACTOR
 /// Called on the main thread when the main frame's address changes: a new page, or the page's own move (a fragment,
 /// `pushState`, Back within a single-page app).
 @property (nonatomic, copy, nullable) void (^addressChanged)(NSURL *url);
+/// Called on the main thread when a page asks for the device's location, with the page's origin; `reply` takes whether
+/// it may have it.
+@property (nonatomic, copy, nullable) void (^locationRequested)(NSString *origin, void (^reply)(BOOL allowed));
 /// Called on the main thread when a page starts loading in the main frame.
 @property (nonatomic, copy, nullable) void (^loadStarted)(void);
 /// Called on the main thread when the main frame's page fails to load, with Chromium's network error code.

@@ -234,6 +234,16 @@ struct ContentView: View {
         }
         .onChange(of: facets.clearHistoryRequests) { clearingHistory = true }
         .sheet(isPresented: $clearingHistory) { ClearHistorySheet() }
+        // Safari's words.
+        .alert(
+            "“\(facets.locationRequest.flatMap { URL(string: $0)?.host() } ?? "")” would like to use your current location.",
+            isPresented: Binding { facets.locationRequest != nil } set: { _ in }
+        ) {
+            Button("Don’t Allow", role: .cancel) { facets.answerLocation(false) }
+            Button("Allow") { facets.answerLocation(true) }
+        } message: {
+            Text("Every device in this tab gets the answer.")
+        }
     }
 
     private func room(in size: CGSize) -> CGSize {

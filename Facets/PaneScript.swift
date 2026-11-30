@@ -12,8 +12,8 @@ enum PaneScript {
     private static let touchCircle = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='10' fill='rgba(0,0,0,0.25)' stroke='white' stroke-width='2'/></svg>"
     static let touchCursorAddress = "data:image/svg+xml," + touchCircle
 
-    static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true)
-    static let chromium = marked(source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false), as: "page")
+    static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true, providesLocation: true)
+    static let chromium = marked(source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false, providesLocation: false), as: "page")
 
     /// The addresses the app's own code in a page has, so a recording of the page's script leaves it out: WebKit gives
     /// every user script its own `user-script:` address; Chromium takes the address the script names (`marked`).
@@ -214,7 +214,17 @@ enum PaneScript {
 
     // Scrolling is reported as a share of the scrollable height, since the page is a different length at each width.
     // A page the app moved stays quiet for a moment, so panes never echo each other.
-    private static func source(post: String, reportsConsole: Bool) -> String {
+    /// Gives a WebKit page the location it asked for (`id`), or why it can't have it, as the Geolocation API's error
+    /// codes: 1 not allowed, 2 not found.
+    static func located(_ id: Int, latitude: Double, longitude: Double, accuracy: Double) -> String {
+        "window.__facetsLocated?.(\(id), { latitude: \(latitude), longitude: \(longitude), accuracy: \(accuracy) })"
+    }
+
+    static func notLocated(_ id: Int, code: Int, message: String) -> String {
+        "window.__facetsLocated?.(\(id), null, { code: \(code), message: \(StorageItem.quoted(message)) })"
+    }
+
+    private static func source(post: String, reportsConsole: Bool, providesLocation: Bool) -> String {
         """
         (() => {
           if (window.__facetsScrollTo) return;
@@ -292,6 +302,38 @@ enum PaneScript {
           // like a link; a move the app makes by itself, at load or by `replaceState`, stays in this pane, as a
           // redirect does. Another pane moves the same way, in the page, so its app keeps its state; on another site
           // (its mobile site, say), or for only a new fragment, it opens the address.
+          // WebKit on the Mac has no location for an app's web view, so the page's Geolocation API asks the app, which
+          // asks the person and reads the Mac's location. A request runs out after its timeout, as the API's own does;
+          // a watch gets the position once, since a Mac rarely moves.
+          if (\(providesLocation) && navigator.geolocation) {
+            const calls = new Map();
+            let last = 0;
+            const codes = { PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+            window.__facetsLocated = (id, place, error) => {
+              const call = calls.get(id);
+              if (!call) return;
+              clearTimeout(call.timer);
+              if (!call.watch) calls.delete(id);
+              if (place) {
+                call.success?.({ coords: { ...place, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() });
+              } else {
+                call.failure?.({ ...codes, ...error });
+              }
+            };
+            const ask = (success, failure, options, watch) => {
+              const id = ++last;
+              const call = { success, failure, watch };
+              if (Number.isFinite(options?.timeout)) {
+                call.timer = setTimeout(() => window.__facetsLocated(id, null, { code: 3, message: 'Timeout expired' }), options.timeout);
+              }
+              calls.set(id, call);
+              post({ kind: 'location', id, origin: location.origin });
+              return id;
+            };
+            navigator.geolocation.getCurrentPosition = (success, failure, options) => { ask(success, failure, options, false); };
+            navigator.geolocation.watchPosition = (success, failure, options) => ask(success, failure, options, true);
+            navigator.geolocation.clearWatch = id => { calls.delete(id); };
+          }
           let routing = false;
           const pushState = history.pushState;
           history.pushState = function (...values) {
@@ -369,6 +411,7 @@ enum PaneMessage {
     case routed(URL)
     case clicked(selector: String)
     case typed(selector: String, value: String, checked: Bool)
+    case locationWanted(id: Int, origin: String)
 
     /// From the message object the script posts: a dictionary from WebKit, or its JSON text from Chromium.
     init?(_ body: Any) {
@@ -393,6 +436,9 @@ enum PaneMessage {
         case "click":
             guard let selector = message["selector"] as? String else { return nil }
             self = .clicked(selector: selector)
+        case "location":
+            guard let id = message["id"] as? Int, let origin = message["origin"] as? String else { return nil }
+            self = .locationWanted(id: id, origin: origin)
         case "input":
             guard let selector = message["selector"] as? String, let value = message["value"] as? String else { return nil }
             self = .typed(selector: selector, value: value, checked: message["checked"] as? Bool ?? false)

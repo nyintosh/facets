@@ -58,6 +58,9 @@ struct ChromiumPane: NSViewRepresentable {
             coordinator.loaded = url
             coordinator.facets.url = url
         }
+        view.locationRequested = { [facets] origin, reply in
+            facets.askLocation(for: origin, reply: reply)
+        }
         view.addressChanged = { [facets, id = pane.id] url in
             facets.addressChanged(url, in: id)
         }

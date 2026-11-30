@@ -52,6 +52,7 @@ static BOOL handlingSendEvent = NO;
 - (void)userNavigatedTo:(const CefString &)url;
 - (void)mainFrameLoadStarted;
 - (void)addressChangedTo:(const CefString &)url;
+- (void)locationRequestedBy:(const CefString &)origin reply:(void (^)(BOOL allowed))reply;
 - (void)mainFrameLoadFailed:(int)errorCode text:(const CefString &)text url:(const CefString &)url;
 - (void)devToolsReplied:(int)messageID success:(BOOL)success result:(NSString *)result;
 - (void)devToolsEvent:(const CefString &)method params:(NSString *)params;
@@ -164,6 +165,7 @@ class Client : public CefClient,
                public CefRequestHandler,
                public CefDisplayHandler,
                public CefContextMenuHandler,
+               public CefPermissionHandler,
                public CefDevToolsMessageObserver {
   public:
     explicit Client(ChromiumView *view) : view_(view), devTools_(false) {}
@@ -176,6 +178,7 @@ class Client : public CefClient,
     CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return devTools_ ? nullptr : this; }
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return devTools_ ? nullptr : this; }
     CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return devTools_ ? nullptr : this; }
+    CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return devTools_ ? nullptr : this; }
 
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
         browsers.push_back(browser);
@@ -248,6 +251,18 @@ class Client : public CefClient,
             [view_ userNavigatedTo:request->GetURL()];
         }
         return false;
+    }
+
+    // A page asking for the location is answered by the app; other prompts keep Alloy's default, which ignores them.
+    bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser, uint64_t prompt_id, const CefString &requesting_origin,
+                                uint32_t requested_permissions, CefRefPtr<CefPermissionPromptCallback> callback) override {
+        if (requested_permissions != CEF_PERMISSION_TYPE_GEOLOCATION) {
+            return false;
+        }
+        [view_ locationRequestedBy:requesting_origin reply:^(BOOL allowed) {
+            callback->Continue(allowed ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
+        }];
+        return true;
     }
 
     void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString &url) override {
@@ -530,6 +545,14 @@ class Client : public CefClient,
     NSURL *address = [NSURL URLWithString:@(url.ToString().c_str())];
     if (_userNavigated && address) {
         _userNavigated(address);
+    }
+}
+
+- (void)locationRequestedBy:(const CefString &)origin reply:(void (^)(BOOL allowed))reply {
+    if (_locationRequested) {
+        _locationRequested(@(origin.ToString().c_str()), reply);
+    } else {
+        reply(NO);
     }
 }
 

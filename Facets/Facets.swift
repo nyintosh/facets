@@ -307,6 +307,29 @@ final class Facets: Identifiable {
         }
     }
 
+    /// The site asking for the device's location, as Safari asks: once for each site, the answer going to every
+    /// pane of the tab, and kept while the tab is open.
+    var locationRequest: String?
+    @ObservationIgnored private var locationReplies: [String: [(Bool) -> Void]] = [:]
+    @ObservationIgnored private var locationAnswers: [String: Bool] = [:]
+
+    func askLocation(for origin: String, reply: @escaping (Bool) -> Void) {
+        if let answer = locationAnswers[origin] {
+            return reply(answer)
+        }
+        locationReplies[origin, default: []].append(reply)
+        if locationRequest == nil {
+            locationRequest = origin
+        }
+    }
+
+    func answerLocation(_ allowed: Bool) {
+        guard let origin = locationRequest else { return }
+        locationAnswers[origin] = allowed
+        locationReplies.removeValue(forKey: origin)?.forEach { $0(allowed) }
+        locationRequest = locationReplies.keys.first
+    }
+
     /// A pane's page is at a new address. After Back or Forward, the first pane to get there gives the address field
     /// its page.
     func addressChanged(_ address: URL, in pane: Pane.ID) {
@@ -392,6 +415,18 @@ final class Facets: Identifiable {
         case .typed(let selector, let value, let checked):
             if syncInteractions {
                 run(PaneScript.type(value, checked: checked, in: selector), besides: pane)
+            }
+        case .locationWanted(let id, let origin):
+            askLocation(for: origin) { [weak self] allowed in
+                guard allowed else {
+                    self?.webViews[pane]?.evaluateJavaScript(PaneScript.notLocated(id, code: 1, message: "User denied Geolocation"))
+                    return
+                }
+                DeviceLocation.shared.locate { location in
+                    let script = location.map { PaneScript.located(id, latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude, accuracy: $0.horizontalAccuracy) }
+                        ?? PaneScript.notLocated(id, code: 2, message: "Position unavailable")
+                    self?.webViews[pane]?.evaluateJavaScript(script)
+                }
             }
         }
     }
