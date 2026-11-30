@@ -220,6 +220,8 @@ enum MCPTools {
                 panes.append(Pane(device: parts[0], browser: browser))
             }
             guard let facets = await Tabs.shared.newTab() else { return failure("The tab couldn’t be opened.") }
+            // Before its devices are made, so each Safari device's inspector starts as the device does.
+            facets.agentAttached = true
             Tabs.shared.show(facets)
             if !panes.isEmpty {
                 facets.panes = panes
@@ -544,40 +546,22 @@ enum MCPTools {
         let pagesBefore = facets.pageCounts
         let start = ContinuousClock.now
         action()
-        // First each device takes its new page, if one comes: a single-page app's move, or a page already open,
-        // brings none.
-        // When each device finished loading its new page, for the answer.
-        var loadedAt: [Pane.ID: Duration] = [:]
-        func noteLoaded() {
-            for pane in facets.panes where loadedAt[pane.id] == nil && facets.pageCounts[pane.id] != pagesBefore[pane.id] && facets.loadProgress[pane.id] == nil {
-                loadedAt[pane.id] = ContinuousClock.now - start
-            }
-        }
-        while facets.panes.contains(where: { facets.pageCounts[$0.id] == pagesBefore[$0.id] && facets.loadErrors[$0.id] == nil }),
-              ContinuousClock.now - start < pageLimit {
-            noteLoaded()
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        while !facets.loadProgress.isEmpty, ContinuousClock.now - start < loadLimit {
-            noteLoaded()
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        noteLoaded()
-        let idle = waitUntil == "load" ? nil : await networkIdle(facets, panes: facets.panes, limit: idleLimit)
+        let settled = await settle(facets, panes: facets.panes, start: start, pagesBefore: pagesBefore, idle: waitUntil != "load", idleLimit: idleLimit)
         // Where each device really is: a redirect, or a device that didn't move, shows here.
         let addresses = await perDevice(facets.panes) { pane in (await evaluate("location.href", in: pane, facets)) ?? "" }
         let lines = facets.panes.enumerated().map { index, pane in
             var state = facets.loadErrors[pane.id].map { "\($0.title). \($0.detail)" }
-                ?? (facets.loadProgress[pane.id] != nil ? "still loading" : idle?.busy[pane.id] != nil ? "loaded" : "ready")
-            if let loaded = loadedAt[pane.id] {
-                state += "; loaded in \(seconds(loaded))"
+                ?? (settled.loadedAt[pane.id] == nil ? "still loading" : settled.busy[pane.id] != nil ? "loaded" : "ready")
+            if let loaded = settled.loadedAt[pane.id] {
+                state += "; loaded in \(seconds(loaded - start))"
             }
-            if let idle {
-                if let holding = idle.busy[pane.id] {
-                    state += "; its site’s network was still busy after \(seconds(idleLimit)) (\(holding))"
-                } else if let quiet = idle.quietSince[pane.id] {
-                    state += "; network quiet from \(seconds(quiet - start))"
-                }
+            if let holding = settled.busy[pane.id] {
+                state += "; its site’s network was still busy \(seconds(idleLimit)) after it loaded (\(holding))"
+            } else if let quiet = settled.quietSince[pane.id] {
+                state += "; network quiet from \(seconds(quiet - start))"
+            }
+            if let longLived = settled.longLived[pane.id], !longLived.requests.isEmpty {
+                state += "; not waited for, open over \(seconds(longLived.limit)): \(longLived.requests.prefix(3).joined(separator: ", "))"
             }
             if let opened = facets.url?.absoluteString, !addresses[index].isEmpty, addresses[index] != opened {
                 state += "; at \(addresses[index])"
@@ -587,41 +571,76 @@ enum MCPTools {
         return "\(facets.url?.absoluteString ?? "No page") (\(seconds(ContinuousClock.now - start)) in all)\n" + lines.joined(separator: "\n")
     }
 
-    /// Waits until none of the site's own requests has been in flight on each device for half a second; gives the
-    /// devices still busy at the limit. Other sites' requests (analytics, ads, a chat widget) don't count: they can
-    /// run for ever and say nothing about whether the page is ready.
-    private static func networkIdle(_ facets: Facets, panes: [Pane], limit: Duration) async -> Idle {
-        let site = facets.url?.host().map(Self.site)
-        let start = ContinuousClock.now
+    /// How each device settled.
+    private struct Settled {
+        /// When each device had its new page loaded.
+        var loadedAt: [Pane.ID: ContinuousClock.Instant] = [:]
+        /// When each device's network went quiet, for good.
         var quietSince: [Pane.ID: ContinuousClock.Instant] = [:]
+        /// The devices still busy at the limit, each with a request in flight.
+        var busy: [Pane.ID: String] = [:]
+        /// The requests left out as long-lived, per device.
+        var longLived: [Pane.ID: (limit: Duration, requests: [String])] = [:]
+    }
+
+    /// Waits for each device on its own: to take its new page (when `pagesBefore` is given; a single-page app's
+    /// move brings none, so that wait ends after `pageLimit`), to load it, and (with `idle`) for its network to be
+    /// quiet for half a second, up to `idleLimit` after it loaded. Only the page's own site's documents, scripts,
+    /// styles and data count: other sites' requests (analytics, ads, chat), images, video and fonts (lazy images
+    /// can stay open), and any request open longer than `longLived` say nothing about whether the page is ready.
+    private static func settle(_ facets: Facets, panes: [Pane], start: ContinuousClock.Instant, pagesBefore: [Pane.ID: Int]?, idle: Bool, idleLimit: Duration) async -> Settled {
+        let site = facets.url?.host().map(Self.site)
+        var settled = Settled()
+        var firstSeen: [String: ContinuousClock.Instant] = [:]
         while true {
             let now = ContinuousClock.now
-            var holding: [Pane.ID: String] = [:]
+            var waiting = false
             for pane in panes {
-                let inFlight = facets.networkLogs[pane.id]?.requests.first { request in
-                    request.end == nil && request.failure == nil && URL(string: request.url)?.host().map(Self.site) == site
+                let committed = pagesBefore == nil || facets.pageCounts[pane.id] != pagesBefore?[pane.id] || facets.loadErrors[pane.id] != nil || now - start >= pageLimit
+                guard committed, facets.loadProgress[pane.id] == nil else {
+                    if now - start < loadLimit { waiting = true }
+                    continue
+                }
+                let loadedAt = settled.loadedAt[pane.id] ?? now
+                settled.loadedAt[pane.id] = loadedAt
+                guard idle else { continue }
+                var inFlight: String?
+                for request in facets.networkLogs[pane.id]?.requests ?? [] where request.end == nil && request.failure == nil {
+                    guard URL(string: request.url)?.host().map(Self.site) == site, ![.image, .media, .font].contains(request.kind) else { continue }
+                    let key = "\(pane.id) \(request.id)"
+                    let seen = firstSeen[key] ?? now
+                    firstSeen[key] = seen
+                    if now - seen > longLived {
+                        if !(settled.longLived[pane.id]?.requests.contains(request.url) ?? false) {
+                            settled.longLived[pane.id, default: (longLived, [])].requests.append(request.url)
+                        }
+                    } else if inFlight == nil {
+                        inFlight = request.url
+                    }
                 }
                 if let inFlight {
-                    quietSince[pane.id] = nil
-                    holding[pane.id] = inFlight.url
-                } else if quietSince[pane.id] == nil {
-                    quietSince[pane.id] = now
+                    settled.quietSince[pane.id] = nil
+                    if now - loadedAt < idleLimit {
+                        waiting = true
+                    } else {
+                        settled.busy[pane.id] = inFlight
+                    }
+                } else {
+                    settled.busy[pane.id] = nil
+                    let quietSince = settled.quietSince[pane.id] ?? now
+                    settled.quietSince[pane.id] = quietSince
+                    if now - quietSince < quiet { waiting = true }
                 }
             }
-            let busy = panes.filter { quietSince[$0.id].map { now - $0 < quiet } ?? true }
-            if busy.isEmpty || now - start >= limit {
-                return Idle(busy: Dictionary(busy.map { ($0.id, holding[$0.id] ?? "a request that just ended") }) { first, _ in first }, quietSince: quietSince)
+            if !waiting {
+                return settled
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: .milliseconds(50))
         }
     }
 
-    /// How the network went quiet: the devices still busy at the limit, each with a request in flight, and when
-    /// each of the others went quiet.
-    private struct Idle {
-        var busy: [Pane.ID: String]
-        var quietSince: [Pane.ID: ContinuousClock.Instant]
-    }
+    /// How long a request may be open before it no longer counts as network activity.
+    private static let longLived: Duration = .seconds(5)
 
     /// A duration as "1.2 s".
     private static func seconds(_ duration: Duration) -> String {
@@ -670,8 +689,10 @@ enum MCPTools {
         let limit = Duration.milliseconds(milliseconds)
         if condition.script == nil {
             facets.agentAttached = true
-            let busy = await networkIdle(facets, panes: panes, limit: limit).busy
-            return panes.map { "\($0.device), \($0.browser): " + (busy[$0.id].map { "the site’s network was still busy after \(milliseconds) ms (\($0))" } ?? "the network went quiet") }.joined(separator: "\n")
+            let settled = await settle(facets, panes: panes, start: start, pagesBefore: nil, idle: true, idleLimit: limit)
+            return panes.map { pane in
+                "\(pane.device), \(pane.browser): " + (settled.busy[pane.id].map { "the site’s network was still busy after \(milliseconds) ms (\($0))" } ?? settled.quietSince[pane.id].map { "the network went quiet after \(seconds($0 - start))" } ?? "the network went quiet")
+            }.joined(separator: "\n")
         }
         var met: [Pane.ID: Duration] = [:]
         while met.count < panes.count, ContinuousClock.now - start < limit {
@@ -737,6 +758,7 @@ enum MCPTools {
           const frame = () => new Promise(done => requestAnimationFrame(() => done()));
           const start = performance.now();
           let last = null;
+          let coveredSince = null;
           while (true) {
             el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
             await frame();
@@ -751,7 +773,10 @@ enum MCPTools {
             const top = inside ? document.elementFromPoint(x, y) : null;
             const receives = !!top && (top === el || el.contains(top));
             const waited = Math.round(performance.now() - start);
-            if ((shown && inside && stable && enabled && receives) || waited > \(readyLimitMilliseconds)) {
+            // Still, but under something else: waiting longer rarely helps, so it goes after half a second.
+            coveredSince = shown && inside && stable && enabled && !receives ? (coveredSince ?? performance.now()) : null;
+            const coveredLong = coveredSince !== null && performance.now() - coveredSince > 500;
+            if ((shown && inside && stable && enabled && receives) || coveredLong || waited > \(readyLimitMilliseconds)) {
               return JSON.stringify({ x, y, shown, inside, stable, enabled, waited, view: innerWidth + ' × ' + innerHeight, onTop: receives || !top ? null : (el => \(describe))(top) });
             }
           }
