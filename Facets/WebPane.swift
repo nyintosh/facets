@@ -204,16 +204,22 @@ struct WebPane: NSViewRepresentable {
             }
         }
         if let url, coordinator.loaded != url {
-            coordinator.loaded = url
-            // With the tools open, the load waits for the pane's inspector, so the Network tab has its first requests.
-            let load = { [weak webView, weak coordinator] in
-                guard coordinator?.loaded == url else { return }
-                _ = webView?.load(URLRequest(url: url))
-            }
-            if let inspector = facets.webKitInspectors[pane.id] {
-                inspector.afterConnecting(load)
+            // A page that's open follows another pane's single-page app in the page.
+            if coordinator.loaded != nil, url == facets.route {
+                coordinator.loaded = url
+                webView.evaluateJavaScript(PaneScript.route(to: url))
             } else {
-                load()
+                coordinator.loaded = url
+                // With the tools open, the load waits for the pane's inspector, so the Network tab has its first requests.
+                let load = { [weak webView, weak coordinator] in
+                    guard coordinator?.loaded == url else { return }
+                    _ = webView?.load(URLRequest(url: url))
+                }
+                if let inspector = facets.webKitInspectors[pane.id] {
+                    inspector.afterConnecting(load)
+                } else {
+                    load()
+                }
             }
         }
     }

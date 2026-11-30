@@ -182,6 +182,10 @@ struct ContentView: View {
                     Label("Sync Scrolling", systemImage: "arrow.up.and.down.text.horizontal")
                 }
                 .help("Sync Scrolling")
+                Toggle(isOn: $facets.syncInteractions) {
+                    Label("Sync Clicks and Typing", systemImage: "cursorarrow.click")
+                }
+                .help("Sync Clicks and Typing")
                 Toggle(isOn: $facets.showsTools.animation(Motion.layout)) {
                     Label("Developer Tools", systemImage: "terminal")
                 }

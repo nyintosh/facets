@@ -43,8 +43,14 @@ final class Facets {
     var url: URL? {
         didSet {
             save()
+            if url != route {
+                route = nil
+            }
             if url != oldValue {
-                clearNetworkLogs()
+                // A single-page app's move keeps the requests: its page stays.
+                if route == nil {
+                    clearNetworkLogs()
+                }
                 // An audit belongs to the page it ran on.
                 auditResults = [:]
                 auditFailures = []
@@ -60,6 +66,11 @@ final class Facets {
     var zoomToFit: Bool { didSet { save() } }
     /// Scrolling one pane scrolls the others to the same point of the page.
     var syncScrolling: Bool { didSet { save() } }
+    /// Clicking or typing in one pane's page does the same in the others, where their page has that element.
+    var syncInteractions: Bool { didSet { save() } }
+    /// The address a single-page app moved to in one pane (`pushState`): the other panes move there in the page, as
+    /// their own app would, rather than load it again.
+    @ObservationIgnored var route: URL?
     /// The developer tools docked under the panes, the tab they're on, and the device they show (every device when nil).
     var showsTools: Bool {
         didSet {
@@ -198,6 +209,7 @@ final class Facets {
         var panes: [Pane]
         var zoomToFit: Bool
         var syncScrolling: Bool?
+        var syncInteractions: Bool?
         var showsTools: Bool?
     }
 
@@ -208,6 +220,7 @@ final class Facets {
         url = StartPage.current == .lastPage ? saved?.url : nil
         zoomToFit = saved?.zoomToFit ?? true
         syncScrolling = saved?.syncScrolling ?? false
+        syncInteractions = saved?.syncInteractions ?? false
         showsTools = saved?.showsTools ?? false
         // Saved panes whose device or browser is no longer offered are dropped; with none left, the defaults open.
         let panes = saved?.panes.filter { Device.named($0.device)?.platform.browsers.contains($0.browser) == true } ?? []
@@ -215,7 +228,7 @@ final class Facets {
     }
 
     private func save() {
-        let saved = Saved(url: url, panes: panes, zoomToFit: zoomToFit, syncScrolling: syncScrolling, showsTools: showsTools)
+        let saved = Saved(url: url, panes: panes, zoomToFit: zoomToFit, syncScrolling: syncScrolling, syncInteractions: syncInteractions, showsTools: showsTools)
         UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: Self.storageKey)
     }
 
@@ -341,14 +354,30 @@ final class Facets {
         case .logged(let entry):
             log(entry, in: pane)
         case .scrolled(let ratio):
-            guard syncScrolling else { return }
-            let script = PaneScript.scroll(to: ratio)
-            for (id, webView) in webViews where id != pane {
-                webView.evaluateJavaScript(script)
+            if syncScrolling {
+                run(PaneScript.scroll(to: ratio), besides: pane)
             }
-            for (id, view) in chromiumViews where id != pane {
-                view.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script])
+        case .routed(let url):
+            route = url
+            self.url = url
+        case .clicked(let selector):
+            if syncInteractions {
+                run(PaneScript.click(selector), besides: pane)
             }
+        case .typed(let selector, let value, let checked):
+            if syncInteractions {
+                run(PaneScript.type(value, checked: checked, in: selector), besides: pane)
+            }
+        }
+    }
+
+    /// Runs a page script's call in every pane's page but one.
+    private func run(_ script: String, besides pane: Pane.ID) {
+        for (id, webView) in webViews where id != pane {
+            webView.evaluateJavaScript(script)
+        }
+        for (id, view) in chromiumViews where id != pane {
+            view.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script])
         }
     }
 

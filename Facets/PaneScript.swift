@@ -1,7 +1,7 @@
 import Foundation
 
-/// The script every pane's page runs: it tells the app what the page does (how far down it is scrolled and, in WebKit,
-/// what it logs) and lets the app move it. Only `post`, the way a message leaves the page, differs per engine, and
+/// The script every pane's page runs: it tells the app what the page does (how far down it is scrolled, where its app
+/// moves to, what the person clicks and types and, in WebKit, what it logs) and lets the app do the same in it. Only `post`, the way a message leaves the page, differs per engine, and
 /// Chromium pages leave the console to Chromium's own events.
 enum PaneScript {
     /// The WebKit message handler's name, and the Chromium binding's.
@@ -197,6 +197,21 @@ enum PaneScript {
         "window.__facetsScrollTo?.(\(ratio))"
     }
 
+    /// Moves a single-page app to an address another pane's app moved to.
+    static func route(to url: URL) -> String {
+        "window.__facetsRoute?.(\(StorageItem.quoted(url.absoluteString)))"
+    }
+
+    /// Clicks the element another pane's page named, if this page has it.
+    static func click(_ selector: String) -> String {
+        "window.__facetsClick?.(\(StorageItem.quoted(selector)))"
+    }
+
+    /// Puts what was typed in another pane's field in the same field here, if this page has it.
+    static func type(_ value: String, checked: Bool, in selector: String) -> String {
+        "window.__facetsType?.(\(StorageItem.quoted(selector)), \(StorageItem.quoted(value)), \(checked))"
+    }
+
     // Scrolling is reported as a share of the scrollable height, since the page is a different length at each width.
     // A page the app moved stays quiet for a moment, so panes never echo each other.
     private static func source(post: String, reportsConsole: Bool) -> String {
@@ -273,6 +288,75 @@ enum PaneScript {
             const height = scrollable();
             post({ kind: 'scroll', ratio: height > 0 ? window.scrollY / height : 0 });
           }, { passive: true });
+          // A single-page app moving to another address (`pushState`) right after the person's click or key spreads
+          // like a link; a move the app makes by itself, at load or by `replaceState`, stays in this pane, as a
+          // redirect does. Another pane moves the same way, in the page, so its app keeps its state; on another site
+          // (its mobile site, say), or for only a new fragment, it opens the address.
+          let routing = false;
+          const pushState = history.pushState;
+          history.pushState = function (...values) {
+            pushState.apply(this, values);
+            if (!routing && navigator.userActivation?.isActive) post({ kind: 'route', url: location.href });
+          };
+          window.__facetsRoute = address => {
+            const target = new URL(address);
+            if (target.href === location.href) return;
+            if (target.origin !== location.origin || (target.pathname === location.pathname && target.search === location.search)) {
+              location.href = target.href;
+              return;
+            }
+            routing = true;
+            history.pushState(null, '', target.href);
+            routing = false;
+            dispatchEvent(new PopStateEvent('popstate', { state: null }));
+          };
+          // Clicks and typing, for Sync Clicks and Typing, each naming its element so another device's page finds the
+          // same one: by its id, or by its tags from the nearest id or the root, each with its place among its
+          // siblings. Only the person's own count (`isTrusted`), so a page the app moved never echoes. Links and the
+          // buttons that send a form already open their page in every pane. On the document, not the window, so a
+          // drag the touch layer turned into scrolling isn't a click.
+          const path = element => {
+            const steps = [];
+            for (let at = element; at; at = at.parentElement) {
+              if (at.id && /^[A-Za-z][\\w-]*$/.test(at.id)) return ['#' + at.id, ...steps].join(' > ');
+              if (!at.parentElement) return [at.localName, ...steps].join(' > ');
+              steps.unshift(at.localName + ':nth-child(' + (Array.prototype.indexOf.call(at.parentElement.children, at) + 1) + ')');
+            }
+          };
+          document.addEventListener('click', event => {
+            if (!event.isTrusted || !(event.target instanceof Element)) return;
+            const control = event.target.closest('a[href], button, input');
+            if (control?.matches('a[href]') || (control?.form && control.type === 'submit')) return;
+            post({ kind: 'click', selector: path(event.target) });
+          }, true);
+          document.addEventListener('input', event => {
+            const field = event.target;
+            if (!event.isTrusted || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement)) return;
+            post({ kind: 'input', selector: path(field), value: field.value, checked: field.checked ?? false });
+          }, true);
+          window.__facetsClick = selector => {
+            const element = document.querySelector(selector);
+            if (!element) return;
+            const at = element.getBoundingClientRect();
+            const place = { bubbles: true, cancelable: true, composed: true, view: window, clientX: at.x + at.width / 2, clientY: at.y + at.height / 2, button: 0 };
+            // The whole press, since menus often open on the pointer going down rather than on the click.
+            for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+              element.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { ...place, pointerType: 'mouse', isPrimary: true }) : new MouseEvent(type, place));
+            }
+            element.dispatchEvent(new MouseEvent('click', place));
+          };
+          // The value goes in through the field's own setter, as typing does, so frameworks that watch it see it.
+          window.__facetsType = (selector, value, checked) => {
+            const field = document.querySelector(selector);
+            if (!field) return;
+            if (field.type === 'checkbox' || field.type === 'radio') {
+              field.checked = checked;
+            } else {
+              Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+            }
+            field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+          };
         })();
         """
     }
@@ -282,6 +366,9 @@ enum PaneScript {
 enum PaneMessage {
     case scrolled(ratio: Double)
     case logged(ConsoleEntry)
+    case routed(URL)
+    case clicked(selector: String)
+    case typed(selector: String, value: String, checked: Bool)
 
     /// From the message object the script posts: a dictionary from WebKit, or its JSON text from Chromium.
     init?(_ body: Any) {
@@ -300,6 +387,15 @@ enum PaneMessage {
                 (object["kept"] as? Int).map { (object["text"] as? String ?? "", ConsoleObject.kept($0)) }
             }
             self = .logged(entry)
+        case "route":
+            guard let url = (message["url"] as? String).flatMap(URL.init(string:)) else { return nil }
+            self = .routed(url)
+        case "click":
+            guard let selector = message["selector"] as? String else { return nil }
+            self = .clicked(selector: selector)
+        case "input":
+            guard let selector = message["selector"] as? String, let value = message["value"] as? String else { return nil }
+            self = .typed(selector: selector, value: value, checked: message["checked"] as? Bool ?? false)
         default:
             return nil
         }

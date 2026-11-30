@@ -166,8 +166,13 @@ struct ChromiumPane: NSViewRepresentable {
             }
         }
         if let url, coordinator.loaded != url {
+            // A page that's open follows another pane's single-page app in the page.
+            if coordinator.loaded != nil, url == facets.route {
+                view.sendDevToolsMethod("Runtime.evaluate", params: ["expression": PaneScript.route(to: url)])
+            } else {
+                view.load(url)
+            }
             coordinator.loaded = url
-            view.load(url)
         }
     }
 

@@ -104,6 +104,7 @@ struct FacetsCommands: Commands {
             Toggle("Zoom to Fit", isOn: $facets.zoomToFit)
                 .keyboardShortcut("9")
             Toggle("Sync Scrolling", isOn: $facets.syncScrolling)
+            Toggle("Sync Clicks and Typing", isOn: $facets.syncInteractions)
             // Safari's shortcuts for its Web Inspector and its console.
             Button(facets.showsTools ? "Hide Developer Tools" : "Show Developer Tools") {
                 withAnimation(Motion.layout) { facets.showsTools.toggle() }
