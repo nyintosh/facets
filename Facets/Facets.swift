@@ -47,6 +47,10 @@ final class Facets: Identifiable {
             if url != route {
                 route = nil
             }
+            if url != revisited {
+                revisited = nil
+                movingInHistory = false
+            }
             if url != oldValue {
                 // A single-page app's move keeps the requests: its page stays.
                 if route == nil {
@@ -58,7 +62,10 @@ final class Facets: Identifiable {
                 auditedURL = nil
             }
             if let url, url != oldValue {
-                history.visited(url)
+                // Back and Forward add nothing to the history.
+                if url != revisited {
+                    history.visited(url)
+                }
                 Simulator.follow(url, in: simulators)
             }
         }
@@ -72,6 +79,10 @@ final class Facets: Identifiable {
     /// The address a single-page app moved to in one pane (`pushState`): the other panes move there in the page, as
     /// their own app would, rather than load it again.
     @ObservationIgnored var route: URL?
+    /// The page Back or Forward took the panes to: the address field shows it, and the panes, there already, don't
+    /// load it again. Until the first pane reports where it went, `movingInHistory` is set.
+    @ObservationIgnored var revisited: URL?
+    @ObservationIgnored private var movingInHistory = false
     /// The developer tools docked under the panes, the tab they're on, and the device they show (every device when nil).
     var showsTools: Bool {
         didSet {
@@ -296,13 +307,24 @@ final class Facets: Identifiable {
         }
     }
 
+    /// A pane's page is at a new address. After Back or Forward, the first pane to get there gives the address field
+    /// its page.
+    func addressChanged(_ address: URL, in pane: Pane.ID) {
+        guard movingInHistory, address.scheme != "about" else { return }
+        movingInHistory = false
+        revisited = address
+        url = address
+    }
+
     func goBack() {
+        movingInHistory = !panesWithBack.isEmpty
         clearNetworkLogs()
         webViews.values.forEach { $0.goBack() }
         chromiumViews.values.forEach { $0.goBack() }
     }
 
     func goForward() {
+        movingInHistory = !panesWithForward.isEmpty
         clearNetworkLogs()
         webViews.values.forEach { $0.goForward() }
         chromiumViews.values.forEach { $0.goForward() }

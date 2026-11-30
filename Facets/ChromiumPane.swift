@@ -58,6 +58,9 @@ struct ChromiumPane: NSViewRepresentable {
             coordinator.loaded = url
             coordinator.facets.url = url
         }
+        view.addressChanged = { [facets, id = pane.id] url in
+            facets.addressChanged(url, in: id)
+        }
         view.loadStarted = { [facets, id = pane.id] in
             facets.loadErrors[id] = nil
             facets.pageCommitted(id)
@@ -167,7 +170,9 @@ struct ChromiumPane: NSViewRepresentable {
         }
         if let url, coordinator.loaded != url {
             // A page that's open follows another pane's single-page app in the page.
-            if coordinator.loaded != nil, url == facets.route {
+            if url == facets.revisited {
+                // Back or Forward took it there already.
+            } else if coordinator.loaded != nil, url == facets.route {
                 view.sendDevToolsMethod("Runtime.evaluate", params: ["expression": PaneScript.route(to: url)])
             } else {
                 view.load(url)

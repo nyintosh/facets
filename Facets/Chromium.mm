@@ -51,6 +51,7 @@ static BOOL handlingSendEvent = NO;
 - (void)loadingProgressChanged:(double)progress;
 - (void)userNavigatedTo:(const CefString &)url;
 - (void)mainFrameLoadStarted;
+- (void)addressChangedTo:(const CefString &)url;
 - (void)mainFrameLoadFailed:(int)errorCode text:(const CefString &)text url:(const CefString &)url;
 - (void)devToolsReplied:(int)messageID success:(BOOL)success result:(NSString *)result;
 - (void)devToolsEvent:(const CefString &)method params:(NSString *)params;
@@ -247,6 +248,12 @@ class Client : public CefClient,
             [view_ userNavigatedTo:request->GetURL()];
         }
         return false;
+    }
+
+    void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString &url) override {
+        if (frame->IsMain()) {
+            [view_ addressChangedTo:url];
+        }
     }
 
     void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType transition_type) override {
@@ -523,6 +530,13 @@ class Client : public CefClient,
     NSURL *address = [NSURL URLWithString:@(url.ToString().c_str())];
     if (_userNavigated && address) {
         _userNavigated(address);
+    }
+}
+
+- (void)addressChangedTo:(const CefString &)url {
+    NSURL *address = [NSURL URLWithString:@(url.ToString().c_str())];
+    if (_addressChanged && address) {
+        _addressChanged(address);
     }
 }
 

@@ -30,6 +30,9 @@ NS_SWIFT_UI_ACTOR
 /// Called on the main thread when the person opens a page in this browser: a link, a form, or a link that would open
 /// a new window. Redirects and pages the app loads don't count.
 @property (nonatomic, copy, nullable) void (^userNavigated)(NSURL *url);
+/// Called on the main thread when the main frame's address changes: a new page, or the page's own move (a fragment,
+/// `pushState`, Back within a single-page app).
+@property (nonatomic, copy, nullable) void (^addressChanged)(NSURL *url);
 /// Called on the main thread when a page starts loading in the main frame.
 @property (nonatomic, copy, nullable) void (^loadStarted)(void);
 /// Called on the main thread when the main frame's page fails to load, with Chromium's network error code.

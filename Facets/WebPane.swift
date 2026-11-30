@@ -155,6 +155,13 @@ struct WebPane: NSViewRepresentable {
             webView.observe(\.isLoading) { webView, _ in MainActor.assumeIsolated { report(webView) } },
             webView.observe(\.canGoBack) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
             webView.observe(\.canGoForward) { webView, _ in MainActor.assumeIsolated { reportHistory(webView) } },
+            webView.observe(\.url) { [facets, id = pane.id] webView, _ in
+                MainActor.assumeIsolated {
+                    if let url = webView.url {
+                        facets.addressChanged(url, in: id)
+                    }
+                }
+            },
             webView.observe(\.title) { [facets, id = pane.id] webView, _ in
                 MainActor.assumeIsolated {
                     facets.titleChanged(webView.title ?? "")
@@ -205,7 +212,9 @@ struct WebPane: NSViewRepresentable {
         }
         if let url, coordinator.loaded != url {
             // A page that's open follows another pane's single-page app in the page.
-            if coordinator.loaded != nil, url == facets.route {
+            if url == facets.revisited {
+                coordinator.loaded = url
+            } else if coordinator.loaded != nil, url == facets.route {
                 coordinator.loaded = url
                 webView.evaluateJavaScript(PaneScript.route(to: url))
             } else {
