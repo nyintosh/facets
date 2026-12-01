@@ -654,7 +654,7 @@ enum MCPTools {
         return value.formatted(.number.precision(.fractionLength(1))) + " s"
     }
 
-    /// A host's site, as its last two labels ("kaidee.com" for "api.kaidee.com"), or three where the second-level
+    /// A host's site, as its last two labels ("example.com" for "api.example.com"), or three where the second-level
     /// label is a country's registry ("example.co.th"); an address (127.0.0.1) or a lone name (localhost) is its own.
     private static func site(_ host: String) -> String {
         let labels = host.split(separator: ".")
