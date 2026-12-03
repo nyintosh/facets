@@ -32,6 +32,11 @@ struct CPUProfileCheck {
         let webKit = CPUProfile(webKit: ["samples": ["stackTraces": [trace(1.000, "sortRows"), trace(1.001, "sortRows"), trace(1.002, "compare"), trace(1.5, "sortRows"), touched, counted]]], leavingOut: ["user-script:", "facets:"])
         check(webKit.entries.map(\.function) == ["sortRows", "compare"], "the innermost call of each sample gets the time; a sample in the app's user script, a built-in it called, or built-in code alone gets none")
         check(abs(webKit.entries[0].time - 3) < 0.001 && abs(webKit.total - 4) < 0.001, "each sample counts for the pace samples are taken at")
+        let untimed = CPUProfile(webKit: ["samples": ["stackTraces": [trace(0, "sortRows"), trace(0, "sortRows"), trace(0, "compare"), trace(9.000, "compare"), trace(9.002, "sortRows")]]], leavingOut: ["user-script:", "facets:"])
+        check(abs(untimed.total - 10) < 0.001 && abs(untimed.duration - 10) < 0.001, "samples WebKit left at time 0 follow one another, each as long as the pace two timed samples in a row give (2 ms)")
+        check(untimed.spans.map { "\($0.entry.function) \(Int($0.start.rounded()))-\(Int($0.end.rounded()))" } == ["render 0-10", "sortRows 0-4", "compare 4-8", "sortRows 8-10"], "untimed samples are laid end to end")
+        let sparse = CPUProfile(webKit: ["samples": ["stackTraces": [trace(0, "sortRows"), trace(0, "sortRows"), trace(3.0, "compare"), trace(3.5, "compare")]]], leavingOut: ["user-script:", "facets:"])
+        check(abs(sparse.total - 4) < 0.001 && abs(sparse.duration - 503) < 0.001, "timed samples far apart don't give the pace (1 ms then), only waiting between them")
         check(CPUProfile(chromium: nil, leavingOut: ["user-script:", "facets:"]).entries.isEmpty && CPUProfile(webKit: nil, leavingOut: ["user-script:", "facets:"]).total == 0, "no result, an empty profile")
         // The flame chart's calls.
         check(chromium.spans.map { "\($0.entry.function)@\($0.depth) \($0.start)-\($0.end)" } == ["sortRows@0 5.0-8.0", "(anonymous)@0 8.0-8.5", "sortRows@0 8.5-10.0", "onTap@0 20.5-20.9"], "samples of the same call join; another call, or waiting, ends it; the app's calls are left out of a stack")

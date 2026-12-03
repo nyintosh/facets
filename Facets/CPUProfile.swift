@@ -96,28 +96,35 @@ struct CPUProfile: Equatable {
     }
 
     /// From WebKit's `ScriptProfiler.trackingComplete` event: stack traces taken at a steady pace while script ran,
-    /// each with its innermost call first. A trace in code whose address starts with one of `appSources`, or in
+    /// each with its innermost call first. WebKit leaves many samples' times at 0 (seen on macOS 27.2), so the
+    /// samples follow one another, each as long as the pace, with time for waiting only where two samples in a row
+    /// both have their time and it shows a gap. A trace in code whose address starts with one of `appSources`, or in
     /// built-in code that code called, isn't the page's; nor is one of built-in code alone, as the app's frame counter
     /// gives (`requestAnimationFrame` with nothing of the page's above it).
     init(webKit params: [String: Any]?, leavingOut appSources: [String]) {
         func isApps(_ url: String) -> Bool { appSources.contains { url.hasPrefix($0) } }
         let traces = (params?["samples"] as? [String: Any])?["stackTraces"] as? [[String: Any]] ?? []
-        let stamps = traces.compactMap { ($0["timestamp"] as? NSNumber)?.doubleValue }
-        // Seconds between samples, from the closest pair: gaps where no script ran are longer.
-        let pace = zip(stamps, stamps.dropFirst()).map { $1 - $0 }.filter { $0 > 0 }.min() ?? 0.001
-        let first = stamps.first ?? 0
+        let stamps = traces.map { ($0["timestamp"] as? NSNumber)?.doubleValue ?? 0 }
+        // Seconds between samples, from the closest pair that both have their time; a gap longer than `longestPace` is
+        // waiting, not the pace.
+        let pace = zip(stamps, stamps.dropFirst()).filter { $0 > 0 && $1 > 0 }.map { $1 - $0 }.filter { $0 > 0 && $0 <= Self.longestPace }.min() ?? Self.webKitPace
         // Built-in code has no address and counts for the code that called it.
         func isLeftOut(_ calls: [[String: Any]]) -> Bool {
             guard let url = calls.lazy.compactMap({ $0["url"] as? String }).first(where: { !$0.isEmpty }) else { return true }
             return isApps(url)
         }
-        let timed = traces.map { trace in
+        var clock = 0.0
+        let timed = traces.enumerated().map { index, trace in
+            if index > 0, stamps[index - 1] > 0, stamps[index] > 0 {
+                clock += max(stamps[index] - stamps[index - 1] - pace, 0) * 1000
+            }
+            defer { clock += pace * 1000 }
             let calls = trace["stackFrames"] as? [[String: Any]] ?? []
             let stack: [Entry] = isLeftOut(calls) ? [] : calls.reversed().filter { !isApps($0["url"] as? String ?? "") }.map { frame in
                 let name = frame["name"] as? String ?? ""
                 return Entry(function: name.isEmpty ? "(anonymous)" : name, url: frame["url"] as? String ?? "", line: (frame["line"] as? NSNumber)?.intValue ?? 0, time: 0)
             }
-            return (start: (((trace["timestamp"] as? NSNumber)?.doubleValue ?? first) - first) * 1000, length: pace * 1000, stack: stack)
+            return (start: clock, length: pace * 1000, stack: stack)
         }
         var times: [String: Entry] = [:]
         for trace in traces {
@@ -132,6 +139,11 @@ struct CPUProfile: Equatable {
         spans = Self.spans(timed)
         duration = timed.last.map { $0.start + $0.length } ?? 0
     }
+
+    /// JavaScriptCore's sampling interval, in seconds, for a recording with no two timed samples in a row close
+    /// enough to give it; it samples about every millisecond while script runs, so `longestPace` is far beyond it.
+    private static let webKitPace = 0.001
+    private static let longestPace = 0.01
 
     /// Each sample's stack joined into calls: a call goes on while the samples after it keep the same function at
     /// the same depth, under the same calls, with no gap between them; a sample with no stack, the page waiting,
