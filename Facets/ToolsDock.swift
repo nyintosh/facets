@@ -243,7 +243,7 @@ struct ToolsDock: View {
         }
         .labelStyle(.iconTarget(22))
         .buttonStyle(.borderless)
-        .disabled(shown == nil)
+        .disabled(shown.map(Self.isFirefox) ?? true)
         .help(inspectorTitle(shown))
     }
 
@@ -270,14 +270,12 @@ struct ToolsDock: View {
     }
 
     /// Firefox's BiDi reaches a page's console, requests and scripts, not its document's styles, its storage or its
-    /// debugger; those are in Firefox's own tools, in its window.
+    /// debugger.
     private func firefoxUnavailable(_ pane: Pane) -> some View {
         ContentUnavailableView {
-            Label("Not Available for Firefox", systemImage: "macwindow")
+            Label("Not Available for Firefox", systemImage: "exclamationmark.triangle")
         } description: {
-            Text("\(facets.toolsTab.rawValue) for \(pane.device) is in Firefox’s own tools, in its window. Console, Network, Performance and Audits work here.")
-        } actions: {
-            Button("Show Firefox Window") { facets.openInspector(pane.id) }
+            Text("Firefox doesn’t give Facets \(facets.toolsTab.rawValue) for \(pane.device). Console, Network, Performance and Audits work here.")
         }
     }
 
@@ -285,7 +283,7 @@ struct ToolsDock: View {
         guard let shown, let device = Device.named(shown.device) else { return "Choose a device to open its browser’s own tools" }
         return switch Identity.of(device, shown.browser).engine {
         case .chromium: "Open Chrome DevTools"
-        case .firefox: "Show Firefox Window"
+        case .firefox: "Firefox’s own tools aren’t available"
         case .webKit: "Open Web Inspector"
         }
     }

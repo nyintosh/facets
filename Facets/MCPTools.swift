@@ -1136,7 +1136,7 @@ enum MCPTools {
                 let size = pane.screen
                 let engine = switch Device.named(pane.device).map({ Identity.of($0, pane.browser).engine }) {
                 case .chromium: "Chromium"
-                case .firefox: "Gecko, in a Firefox window"
+                case .firefox: "Gecko"
                 case .webKit: "WebKit"
                 case nil: ""
                 }

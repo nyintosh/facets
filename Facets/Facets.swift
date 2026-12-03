@@ -521,13 +521,10 @@ final class Facets: Identifiable {
     }
 
     /// Opens the pane engine's own inspector in a window of its own: Chrome DevTools for a Chromium pane, Web Inspector
-    /// for a WebKit pane; a Firefox pane's window comes to the front.
+    /// for a WebKit pane. Firefox runs hidden, with no tools of its own to open.
     func openInspector(_ pane: Pane.ID) {
         if let view = chromiumViews[pane] {
             view.showDevTools()
-        } else if let page = firefoxPages[pane] {
-            // Firefox's own tools open from its window.
-            page.show()
         } else {
             webKitInspectors[pane]?.show()
         }

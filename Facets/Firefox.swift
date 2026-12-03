@@ -1,8 +1,9 @@
 import AppKit
 
-/// Firefox devices. Gecko can't be embedded, so Facets starts the installed Firefox with a profile of its own and
-/// drives it over WebDriver BiDi: each Firefox pane is a window of that Firefox, set up as the device and kept in step
-/// with the other panes. One Firefox serves every tab; it starts with the first Firefox pane and quits with Facets.
+/// Firefox devices. Gecko can't be embedded, so Facets starts the installed Firefox hidden (headless), with a profile of
+/// its own, and drives it over WebDriver BiDi: each Firefox pane has a page of that Firefox, set up as the device and
+/// kept in step with the other panes, drawn in the pane from its screenshots, with the pane's input sent back to it. One
+/// Firefox serves every tab; it starts with the first Firefox pane and quits with Facets.
 final class Firefox {
     static let shared = Firefox()
 
@@ -26,13 +27,13 @@ final class Firefox {
     /// The pages of Firefox panes, by their browsing context, and those still waiting for one.
     private var pages: [String: FirefoxPage] = [:]
     private var opening: [FirefoxPage] = []
-    /// The window Firefox opens with, which the first page takes rather than leave it empty.
+    /// The page Firefox starts with, which the first pane takes rather than leave it unused.
     private var spareContexts: [String] = []
     /// Facets is quitting: Firefox isn't started again.
     private var quitting = false
 
-    /// Gives a page a window of its own, starting Firefox if it isn't running. Only this starts Firefox, so a Firefox
-    /// the person quit doesn't come back by itself.
+    /// Gives a pane a page of its own (a window of the hidden Firefox), starting Firefox if it isn't running. Only
+    /// this starts Firefox, so a Firefox that stopped comes back only when a pane asks.
     func open(_ page: FirefoxPage) {
         opening.append(page)
         if connected {
@@ -42,7 +43,7 @@ final class Firefox {
         }
     }
 
-    /// Closes a page's window.
+    /// Closes a pane's page.
     func close(_ page: FirefoxPage) {
         opening.removeAll { $0 === page }
         guard let context = page.context else { return }
@@ -54,11 +55,6 @@ final class Firefox {
     func quit() {
         quitting = true
         process?.terminate()
-    }
-
-    /// Brings the Firefox that Facets started to the front, not another Firefox the person has open.
-    func activate() {
-        process.flatMap { NSRunningApplication(processIdentifier: $0.processIdentifier) }?.activate()
     }
 
     /// Sends a BiDi command; `reply` gets its result, or nil when it failed. While Firefox starts, the command waits
@@ -91,7 +87,7 @@ final class Firefox {
     }
 
     private func opened(_ page: FirefoxPage, in context: String) {
-        // The pane went while its window was being made.
+        // The pane went while its page was being made.
         guard !page.discarded else {
             post("browsingContext.close", ["context": context])
             return
@@ -111,9 +107,10 @@ final class Firefox {
         let process = Process()
         process.executableURL = app.appending(path: "Contents/MacOS/firefox")
         // Port 0: Firefox picks a free port and names it in its output. A new instance, so the person's own Firefox,
-        // with its own profile, can run beside it. Its first window opens on a blank page, as later ones do: Firefox's
-        // New Tab page runs no scripts from Facets, so a device given that window would never load.
-        process.arguments = ["--remote-debugging-port", "0", "--profile", profile.path, "--new-instance", "about:blank"]
+        // with its own profile, can run beside it. Headless: no window, no Dock icon; the panes draw its pages. Its
+        // first page is blank, as later ones are: Firefox's New Tab page runs no scripts from Facets, so a device given
+        // it would never load.
+        process.arguments = ["--headless", "--remote-debugging-port", "0", "--profile", profile.path, "--new-instance", "about:blank"]
         let output = Pipe()
         process.standardError = output
         process.standardOutput = FileHandle.nullDevice
@@ -157,7 +154,7 @@ final class Firefox {
             }
             // Whole modules, so an event an older Firefox doesn't know can't refuse the lot.
             post("session.subscribe", ["events": ["browsingContext", "network", "script"]]) { _ in }
-            // The window Firefox opened with goes to the first page.
+            // The page Firefox started with goes to the first pane.
             post("browsingContext.getTree", ["maxDepth": 0]) { [weak self] tree in
                 guard let self else { return }
                 spareContexts = (tree?["contexts"] as? [[String: Any]] ?? []).compactMap { $0["context"] as? String }
@@ -215,7 +212,7 @@ final class Firefox {
         page.received(method, params)
     }
 
-    /// Firefox quit, or its connection broke: every page's window is gone.
+    /// Firefox quit, or its connection broke: every pane's page is gone.
     private func ended() {
         socket?.cancel()
         socket = nil
@@ -231,7 +228,7 @@ final class Firefox {
         failAll()
     }
 
-    /// Firefox couldn't start: pages waiting for a window, and commands waiting for the session, get nothing.
+    /// Firefox couldn't start: panes waiting for a page, and commands waiting for the session, get nothing.
     private func failAll() {
         let pages = opening
         opening = []
@@ -266,7 +263,8 @@ final class Firefox {
     }
 }
 
-/// A Firefox pane's page: its window in Firefox, set up as the pane's device, and what Firefox reports of it.
+/// A Firefox pane's page in Firefox, set up as the pane's device: its drawing, the input sent to it, and what Firefox
+/// reports of it.
 @Observable
 final class FirefoxPage {
     enum State {
@@ -279,20 +277,33 @@ final class FirefoxPage {
     @ObservationIgnored let paneID: Pane.ID
     @ObservationIgnored private weak var facets: Facets?
     @ObservationIgnored private(set) var context: String?
-    /// The pane is gone; a window made for it now is closed at once.
+    /// The pane is gone; a page made for it now is closed at once.
     @ObservationIgnored private(set) var discarded = false
-    /// The pane and site to show, kept until the window is there.
+    /// The pane and site to show, kept until the page is there.
     @ObservationIgnored private var pane: Pane?
     @ObservationIgnored private var url: URL?
-    /// What the window was last set up for.
+    /// What the page was last set up for.
     @ObservationIgnored private var device: String?
     @ObservationIgnored private var browser: String?
     @ObservationIgnored private var touch: Bool?
     @ObservationIgnored private var screen: CGSize?
     @ObservationIgnored var loaded: URL?
-    /// The room Firefox's own window takes around the page (title bar, toolbar), measured once.
-    @ObservationIgnored private var frame: CGSize?
-    @ObservationIgnored private var clientWindow: String?
+    /// The page as last drawn, at the device's pixels, which the pane shows.
+    private(set) var picture: NSImage?
+    /// The pane is on screen, so its page is drawn.
+    @ObservationIgnored var showing = false {
+        didSet { draw() }
+    }
+    /// A screenshot is with Firefox; the next waits in `nextDrawing`, later the longer the page stays the same.
+    @ObservationIgnored private var drawing = false
+    @ObservationIgnored private var nextDrawing: DispatchWorkItem?
+    @ObservationIgnored private var lastDrawing: Data?
+    @ObservationIgnored private var unchangedDelay = 0.0
+    /// Pointer moves and scrolling sent while the last ones are still with Firefox, gathered into one.
+    @ObservationIgnored private var pointerBusy = false
+    @ObservationIgnored private var nextMove: CGPoint?
+    @ObservationIgnored private var wheelBusy = false
+    @ObservationIgnored private var nextScroll: (point: CGPoint, delta: CGSize)?
     @ObservationIgnored private var preloadScripts: [String] = []
     /// Set-up commands not yet answered; the site loads once there are none, so its first request already sees the
     /// device.
@@ -307,7 +318,7 @@ final class FirefoxPage {
 
     private var firefox: Firefox { .shared }
 
-    /// The pane or the site changed; the window follows once it's there.
+    /// The pane or the site changed; the page follows once it's there.
     func update(pane: Pane, url: URL?) {
         self.pane = pane
         self.url = url
@@ -323,34 +334,22 @@ final class FirefoxPage {
         screen = nil
         loaded = nil
         leftStartPage = false
-        frame = nil
-        clientWindow = nil
-        // The window's own room around the page, read before the page is given the device's size.
-        settingUp += 1
-        evaluate("[outerWidth - innerWidth, outerHeight - innerHeight]") { [weak self] value in
-            guard let self else { return }
-            let sizes = value as? [NSNumber] ?? []
-            frame = sizes.count == 2 ? CGSize(width: sizes[0].doubleValue, height: sizes[1].doubleValue) : .zero
-            firefox.send("browsingContext.getTree", ["root": context, "maxDepth": 0]) { [weak self] tree in
-                guard let self else { return }
-                clientWindow = (tree?["contexts"] as? [[String: Any]])?.first?["clientWindow"] as? String
-                settingUp -= 1
-                if let facets {
-                    if !facets.conditions.isDefault {
-                        facets.applyConditions(to: paneID)
-                    }
-                    if facets.disablesCache {
-                        facets.applyCacheSetting(to: paneID)
-                    }
-                }
-                apply()
+        if let facets {
+            if !facets.conditions.isDefault {
+                facets.applyConditions(to: paneID)
+            }
+            if facets.disablesCache {
+                facets.applyCacheSetting(to: paneID)
             }
         }
+        apply()
+        draw()
     }
 
-    /// The person closed the window, or Firefox quit.
+    /// Firefox quit, or closed the page.
     func closed() {
         context = nil
+        picture = nil
         state = .closed
         facets?.loadingChanged(paneID, progress: 1, loading: false)
         facets?.historyChanged(paneID, canGoBack: false, canGoForward: false)
@@ -360,17 +359,10 @@ final class FirefoxPage {
         state = .unavailable
     }
 
-    /// Opens the window again, after it was closed.
+    /// Opens the page again, after Firefox stopped.
     func reopen() {
         state = .starting
         firefox.open(self)
-    }
-
-    /// Brings the window to the front.
-    func show() {
-        guard let context else { return }
-        firefox.send("browsingContext.activate", ["context": context])
-        firefox.activate()
     }
 
     func close() {
@@ -380,8 +372,7 @@ final class FirefoxPage {
     }
 
     private func apply() {
-        // Not before the window's own room is measured, which the device's size is added to.
-        guard let context, let pane, frame != nil, let device = Device.named(pane.device) else { return }
+        guard let context, let pane, let device = Device.named(pane.device) else { return }
         if self.device != pane.device || browser != pane.browser || touch != pane.usesTouch {
             let identityChanged = self.device != pane.device || browser != pane.browser
             self.device = pane.device
@@ -413,7 +404,7 @@ final class FirefoxPage {
         }
     }
 
-    /// The scripts every page of the window runs before its own: the identity, the page script and the touch layer.
+    /// The scripts every page of the pane runs before its own: the identity, the page script and the touch layer.
     private func addScripts(for device: Device, pane: Pane) {
         for script in preloadScripts {
             firefox.send("script.removePreloadScript", ["script": script])
@@ -435,8 +426,7 @@ final class FirefoxPage {
         }
     }
 
-    /// The page lays out at the device's screen, at its pixel ratio, and the window fits it where the Mac's screen
-    /// has room.
+    /// The page lays out at the device's screen, at its pixel ratio.
     private func emulateScreen(of device: Device, _ screen: CGSize, in context: String) {
         setUp("browsingContext.setViewport", ["context": context, "viewport": ["width": Int(screen.width), "height": Int(screen.height)], "devicePixelRatio": device.scale])
         setUp("emulation.setScreenSettingsOverride", ["screenArea": ["width": Int(screen.width), "height": Int(screen.height)], "contexts": [context]])
@@ -444,14 +434,6 @@ final class FirefoxPage {
             "natural": device.size.width > device.size.height ? "landscape" : "portrait",
             "type": screen.width > screen.height ? "landscape-primary" : "portrait-primary",
         ], "contexts": [context]])
-        guard let clientWindow, let frame else { return }
-        let room = NSScreen.main?.visibleFrame.size ?? screen
-        firefox.send("browser.setClientWindowState", [
-            "clientWindow": clientWindow,
-            "state": "normal",
-            "width": Int(min(screen.width + frame.width, room.width)),
-            "height": Int(min(screen.height + frame.height, room.height)),
-        ])
     }
 
     private func setUp(_ method: String, _ params: [String: Any], reply: (([String: Any]?) -> Void)? = nil) {
@@ -470,7 +452,7 @@ final class FirefoxPage {
         if leftStartPage {
             firefox.send("browsingContext.navigate", ["context": context, "url": url.absoluteString, "wait": "none"])
         } else {
-            // The first site replaces the blank page the window starts on, so Back never returns to it.
+            // The first site replaces the blank page the pane starts on, so Back never returns to it.
             leftStartPage = true
             evaluate("location.replace(\(StorageItem.quoted(url.absoluteString)))") { _ in }
         }
@@ -495,7 +477,7 @@ final class FirefoxPage {
             firefox.send("browsingContext.reload", ["context": context, "wait": "none"])
             return
         }
-        // Firefox refuses the reload's own "ignoreCache" ("not supported yet"), so the window skips the cache until
+        // Firefox refuses the reload's own "ignoreCache" ("not supported yet"), so the page skips the cache until
         // the page has loaded again.
         firefox.send("network.setCacheBehavior", ["cacheBehavior": "bypass", "contexts": [context]]) { [weak self] _ in
             self?.firefox.send("browsingContext.reload", ["context": context, "wait": "complete"]) { [weak self] _ in
@@ -583,19 +565,119 @@ final class FirefoxPage {
         }
     }
 
+    /// Draws the page again while the pane is on screen, one screenshot at a time. BiDi gives no sign that a page
+    /// changed, only screenshots: while they differ the next is taken at once; while the page stays the same they come
+    /// less and less often, up to `slowestDelay`, until input or Firefox's news of the page (`redraw`) speeds them up.
+    private func draw() {
+        guard showing, !drawing, state == .open, context != nil else { return }
+        nextDrawing?.cancel()
+        nextDrawing = nil
+        drawing = true
+        capture(fullPage: false) { [weak self] data in
+            guard let self else { return }
+            drawing = false
+            // Between pages Firefox may have nothing to take, which counts as no change.
+            if let data, data != lastDrawing, let image = NSImage(data: data) {
+                lastDrawing = data
+                picture = image
+                unchangedDelay = 0
+            } else {
+                unchangedDelay = min(max(unchangedDelay * 2, Self.quickestDelay), Self.slowestDelay)
+            }
+            guard unchangedDelay > 0 else { return draw() }
+            let next = DispatchWorkItem { [weak self] in self?.draw() }
+            nextDrawing = next
+            DispatchQueue.main.asyncAfter(deadline: .now() + unchangedDelay, execute: next)
+        }
+    }
+
+    /// The page may change: the next drawing is taken at once.
+    private func redraw() {
+        unchangedDelay = 0
+        draw()
+    }
+
+    private static let quickestDelay = 1.0 / 30
+    private static let slowestDelay = 0.5
+
+    /// The pane's mouse button going down or up at a point in the page's pixels. It stays a mouse in touch mode, as in
+    /// WebKit panes: the page's touch layer makes it a finger, and drags scroll, which Firefox doesn't do for a finger
+    /// it's sent.
+    func press(at point: CGPoint, button: Int, down: Bool) {
+        // A move still waiting would land after the press; the press goes to its own point instead.
+        nextMove = nil
+        send(pointer(touch: false, [
+            ["type": "pointerMove", "x": Int(point.x), "y": Int(point.y)],
+            ["type": down ? "pointerDown" : "pointerUp", "button": button],
+        ]))
+    }
+
+    /// The pane's pointer moving, with a button held or not; moves sent while one is with Firefox go as the last one.
+    func move(to point: CGPoint) {
+        guard !pointerBusy else {
+            nextMove = point
+            return
+        }
+        pointerBusy = true
+        send(pointer(touch: false, [["type": "pointerMove", "x": Int(point.x), "y": Int(point.y)]])) { [weak self] in
+            guard let self else { return }
+            pointerBusy = false
+            if let next = nextMove {
+                nextMove = nil
+                move(to: next)
+            }
+        }
+    }
+
+    /// The pane's scrolling at a point, in the page's pixels; scrolling sent while some is with Firefox adds up.
+    func scroll(at point: CGPoint, by delta: CGSize) {
+        guard !wheelBusy else {
+            let gathered = nextScroll?.delta ?? .zero
+            nextScroll = (point, CGSize(width: gathered.width + delta.width, height: gathered.height + delta.height))
+            return
+        }
+        wheelBusy = true
+        send([["type": "wheel", "id": "wheel", "actions": [[
+            "type": "scroll", "x": Int(point.x), "y": Int(point.y), "deltaX": Int(delta.width), "deltaY": Int(delta.height),
+        ]]]]) { [weak self] in
+            guard let self else { return }
+            wheelBusy = false
+            if let next = nextScroll {
+                nextScroll = nil
+                scroll(at: next.point, by: next.delta)
+            }
+        }
+    }
+
+    /// A key of the pane's keyboard going down or up, by its WebDriver value: the character it types, or a code point
+    /// from `webDriverKeys`.
+    func key(_ value: String, down: Bool) {
+        send([["type": "key", "id": "keyboard", "actions": [["type": down ? "keyDown" : "keyUp", "value": value]]]])
+    }
+
+    /// Sends input from the pane without waiting; Firefox carries out each context's actions in the order sent.
+    private func send(_ sources: [[String: Any]], done: (() -> Void)? = nil) {
+        guard let context else { return }
+        firefox.send("input.performActions", ["context": context, "actions": sources]) { [weak self] _ in
+            self?.redraw()
+            done?()
+        }
+    }
+
+    /// A pointer source: the mouse, or a finger in touch mode. Each has its own id, since Firefox keeps one type per
+    /// id for the session.
+    private func pointer(touch: Bool, _ actions: [[String: Any]]) -> [[String: Any]] {
+        [["type": "pointer", "id": touch ? "touch" : "mouse", "parameters": ["pointerType": touch ? "touch" : "mouse"], "actions": actions]]
+    }
+
     /// Real input, through BiDi's input actions: a click (a tap in touch mode), at a point in the page's own pixels.
     func click(at point: CGPoint, count: Int, touch: Bool) async {
         let press: [[String: Any]] = [["type": "pointerDown", "button": 0], ["type": "pointerUp", "button": 0]]
-        await perform([[
-            "type": "pointer",
-            "id": "pointer",
-            "parameters": ["pointerType": touch ? "touch" : "mouse"],
-            "actions": [["type": "pointerMove", "x": Int(point.x), "y": Int(point.y)]] + Array(repeating: press, count: count).flatMap { $0 },
-        ]])
+        await perform(pointer(touch: touch, [["type": "pointerMove", "x": Int(point.x), "y": Int(point.y)]] + Array(repeating: press, count: count).flatMap { $0 }))
     }
 
     func hover(at point: CGPoint) async {
-        await perform([["type": "pointer", "id": "pointer", "parameters": ["pointerType": "mouse"], "actions": [["type": "pointerMove", "x": Int(point.x), "y": Int(point.y)]]]])
+        await perform(pointer(touch: false, [["type": "pointerMove", "x": Int(point.x), "y": Int(point.y)]]))
     }
 
     /// Types text where the page's focus is, a key at a time; a line break presses Enter.
@@ -615,12 +697,15 @@ final class FirefoxPage {
     private func perform(_ sources: [[String: Any]]) async {
         guard let context else { return }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            firefox.send("input.performActions", ["context": context, "actions": sources]) { _ in done.resume() }
+            firefox.send("input.performActions", ["context": context, "actions": sources]) { [weak self] _ in
+                self?.redraw()
+                done.resume()
+            }
         }
     }
 
     /// WebDriver's code points for keys that type nothing, by their names in the DOM (`KeyboardEvent.key`).
-    private static let webDriverKeys = [
+    static let webDriverKeys = [
         "Enter": "\u{E007}", "Tab": "\u{E004}", "Escape": "\u{E00C}", "Backspace": "\u{E003}", "Delete": "\u{E017}",
         "ArrowUp": "\u{E013}", "ArrowDown": "\u{E015}", "ArrowLeft": "\u{E012}", "ArrowRight": "\u{E014}",
         "Home": "\u{E011}", "End": "\u{E010}", "PageUp": "\u{E00E}", "PageDown": "\u{E00F}",
@@ -630,9 +715,10 @@ final class FirefoxPage {
     /// How deep objects a script gives back are read.
     private static let objectDepth = 20
 
-    /// What Firefox reports of this window.
+    /// What Firefox reports of this page.
     func received(_ method: String, _ params: [String: Any]) {
         guard let facets else { return }
+        redraw()
         let address = (params["url"] as? String).flatMap(URL.init(string:))
         switch method {
         case "browsingContext.navigationStarted":

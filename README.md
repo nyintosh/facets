@@ -83,7 +83,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 ## Limits
 
 - A WebKit pane on the Mac can't switch stylesheet `@media (hover: …)` and `(pointer: …)` rules or show a notch's safe areas. Open in Simulator for those.
-- Firefox can't be drawn inside another app, so a Firefox device is a window of the installed Firefox, which Facets starts with a profile of its own and keeps in step over WebDriver BiDi. Its window is sized to the device where the screen has room. In the developer tools it has Console, Network, Performance's load timings and Audits; Elements, Application, Sources and Recording are in Firefox's own tools. Reduce Motion and network speeds don't apply to it, and its touch is the same page script as Safari's.
+- Firefox can't be embedded in another app, so Facets runs the installed Firefox hidden, with a profile of its own, and keeps it in step over WebDriver BiDi. A Firefox device's pane shows its page from Firefox's screenshots and sends the pane's clicks, scrolling and keys back, so it's slower to follow than the other panes, most of all on animated pages. In the developer tools it has Console, Network, Performance's load timings and Audits; Elements, Application, Sources and Recording aren't available. Reduce Motion and network speeds don't apply to it, and its touch is the same page script as Safari's.
 - An unfolded foldable is one flat screen; the fold's viewport segments aren't emulated.
 - Sync Scrolling follows the page's main scroll, not scrollable areas inside it.
 - Sync Clicks and Typing finds an element by its place in the page, so a device whose layout has a different set of elements may miss it or reach another one.

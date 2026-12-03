@@ -1,12 +1,11 @@
 # Changelog
 
 ## [1.2]
-- **A new tab starts in the address field,** ready to type, as a new window does.
-- **Back from the first page** goes back to no page, as Safari goes back to its start page, and Forward opens it again.
-- **Edge and Brave are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
+- **Firefox on Mac, Windows and Android,** in the real Gecko engine: each Firefox device is a page of the installed Firefox, run hidden and drawn in its pane, set up as the device and kept in step with the others, with its console, requests, screenshots, audits and conditions in Facets.
 - **Edge, Brave and Opera are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
+- **Back from the first page** goes back to no page, as Safari goes back to its start page, and Forward opens it again.
+- **A new tab starts in the address field,** ready to type, as a new window does.
 - **MCP names a device with its browser,** such as "Pixel 10 / Chrome", where a tab has the same device in two browsers.
-- **Firefox on Mac, Windows and Android,** in the real Gecko engine: each Firefox device is a window of the installed Firefox, set up as the device and kept in step with the others, with its console, requests, screenshots, audits and conditions in Facets.
 
 ## [1.1]
 - **Tabs:** ⌘T opens a tab with its own site, devices and tools; tabs and windows come back as you left them.
