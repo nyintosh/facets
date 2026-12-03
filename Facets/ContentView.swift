@@ -155,9 +155,9 @@ struct ContentView: View {
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button("Back", systemImage: "chevron.left", action: facets.goBack)
-                    .disabled(facets.panesWithBack.isEmpty)
+                    .disabled(!facets.canGoBack)
                 Button("Forward", systemImage: "chevron.right", action: facets.goForward)
-                    .disabled(facets.panesWithForward.isEmpty)
+                    .disabled(!facets.canGoForward)
             }
             ToolbarItem(placement: .principal) {
                 AddressBar(windowWidth: windowWidth)

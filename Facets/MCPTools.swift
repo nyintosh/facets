@@ -67,7 +67,7 @@ enum MCPTools {
             "wait_for": property("string", "A CSS selector to wait for as well, on every device, up to 10 seconds."),
             "tab": tab,
         ], required: ["url"]),
-        tool("navigate", "Goes back, forward or reloads every device of a tab, and waits for the pages to be ready.", [
+        tool("navigate", "Goes back, forward or reloads every device of a tab, and waits for the pages to be ready. Back from the first page closes it, as in Safari; forward then opens it again.", [
             "action": ["type": "string", "enum": ["back", "forward", "reload"]],
             "wait_until": waitUntil,
             "tab": tab,
@@ -259,7 +259,13 @@ enum MCPTools {
         case "navigate":
             let action: () -> Void
             switch arguments["action"] as? String {
-            case "back": action = facets.goBack
+            case "back":
+                // From the first page Back closes it, with nothing to wait for.
+                if facets.panesWithBack.isEmpty, facets.url != nil {
+                    facets.goBack()
+                    return text("No page: Back from the first page closed it; forward opens it again.")
+                }
+                action = facets.goBack
             case "forward": action = facets.goForward
             case "reload": action = facets.reload
             default: return failure("The action is back, forward or reload.")

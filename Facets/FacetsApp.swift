@@ -200,10 +200,10 @@ struct FacetsCommands: Commands {
         CommandMenu("History") {
             Button("Back", action: facets.goBack)
                 .keyboardShortcut("[")
-                .disabled(facets.panesWithBack.isEmpty)
+                .disabled(!facets.canGoBack)
             Button("Forward", action: facets.goForward)
                 .keyboardShortcut("]")
-                .disabled(facets.panesWithForward.isEmpty)
+                .disabled(!facets.canGoForward)
             Divider()
             HistoryMenuItems(facets: facets)
         }

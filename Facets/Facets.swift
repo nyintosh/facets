@@ -63,9 +63,12 @@ final class Facets: Identifiable {
                 auditFailures = []
                 auditedURL = nil
             }
+            if url != nil {
+                closedPage = nil
+            }
             if let url, url != oldValue {
                 // Back and Forward add nothing to the history.
-                if url != revisited {
+                if url != revisited && !reopening {
                     history.visited(url)
                 }
                 Simulator.follow(url, in: simulators)
@@ -95,6 +98,9 @@ final class Facets: Identifiable {
     /// load it again. Until the first pane reports where it went, `movingInHistory` is set.
     @ObservationIgnored var revisited: URL?
     @ObservationIgnored private var movingInHistory = false
+    /// The page Back closed from the first page, as Safari goes back to its start page; Forward opens it again.
+    private(set) var closedPage: URL?
+    @ObservationIgnored private var reopening = false
     /// The developer tools docked under the panes, the tab they're on, and the device they show (every device when nil).
     var showsTools: Bool {
         didSet {
@@ -361,7 +367,21 @@ final class Facets: Identifiable {
         url = address
     }
 
+    /// Back works while any pane can go back, or from the first page to no page, the panes showing their blueprints.
+    var canGoBack: Bool {
+        !panesWithBack.isEmpty || url != nil
+    }
+
+    var canGoForward: Bool {
+        !panesWithForward.isEmpty || (url == nil && closedPage != nil)
+    }
+
     func goBack() {
+        if panesWithBack.isEmpty, let page = url {
+            url = nil
+            closedPage = page
+            return
+        }
         movingInHistory = !panesWithBack.isEmpty
         clearNetworkLogs()
         webViews.values.forEach { $0.goBack() }
@@ -369,6 +389,12 @@ final class Facets: Identifiable {
     }
 
     func goForward() {
+        if url == nil, let page = closedPage {
+            reopening = true
+            url = page
+            reopening = false
+            return
+        }
         movingInHistory = !panesWithForward.isEmpty
         clearNetworkLogs()
         webViews.values.forEach { $0.goForward() }
