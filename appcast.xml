@@ -3,6 +3,22 @@
     <channel>
         <title>Facets</title>
         <item>
+            <title>1.2</title>
+            <pubDate>Thu, 03 Dec 2026 22:06:38 +0700</pubDate>
+            <sparkle:version>123</sparkle:version>
+            <sparkle:shortVersionString>1.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- **Firefox on Mac, Windows and Android,** in the real Gecko engine: each Firefox device is a page of the installed Firefox, run hidden and drawn in its pane, set up as the device and kept in step with the others, with its console, requests, screenshots, audits and conditions in Facets.
+- **Edge, Brave and Opera are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
+- **Back from the first page** goes back to no page, as Safari goes back to its start page, and Forward opens it again.
+- **A new tab starts in the address field,** ready to type, as a new window does.
+- **The developer tools name a device with its browser,** such as "Pixel 10 · Firefox", where a tab has the same device in two browsers.
+- **MCP names a device with its browser,** such as "Pixel 10 / Chrome", where a tab has the same device in two browsers.
+
+]]></description>
+            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.2/Facets-1.2.dmg" length="179548384" type="application/octet-stream" sparkle:edSignature="tVdUJMyxOiqi8ChYXPQBrhX3pl+lYyAlLU9vasJcN8tlumr0PLet/CFoevruYfMr5S1RoZQtOiKZpS89CLWRBw=="/>
+        </item>
+        <item>
             <title>1.1</title>
             <pubDate>Tue, 01 Dec 2026 08:31:30 +0700</pubDate>
             <sparkle:version>112</sparkle:version>
