@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.2.1]
+- **Firefox notices fit narrow panes:** the buttons stack when a pane is too narrow for them side by side, instead of spilling past its edge.
+
 ## [1.2]
 - **Firefox on Mac, Windows and Android,** in the real Gecko engine: each Firefox device is a page of the installed Firefox, run hidden and drawn in its pane, set up as the device and kept in step with the others, with its console, requests, screenshots, audits and conditions in Facets.
 - **Edge, Brave and Opera are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.

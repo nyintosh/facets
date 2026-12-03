@@ -68,9 +68,16 @@ struct FirefoxPane: View {
     }
 
     /// What the pane shows instead of its page; a pane too short for all of it, beside bigger ones, leaves out the
-    /// description.
+    /// description, and one too narrow for the buttons side by side puts them one above the other.
     private func card<Actions: View>(_ title: String, systemImage: String, description: String, @ViewBuilder actions: () -> Actions) -> some View {
-        let actions = actions()
+        let actions = ViewThatFits(in: .horizontal) {
+            HStack {
+                actions()
+            }
+            VStack {
+                actions()
+            }
+        }
         return ViewThatFits(in: .vertical) {
             ContentUnavailableView {
                 Label(title, systemImage: systemImage)
