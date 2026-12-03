@@ -3,6 +3,19 @@
     <channel>
         <title>Facets</title>
         <item>
+            <title>1.2.2</title>
+            <pubDate>Thu, 03 Dec 2026 22:50:28 +0700</pubDate>
+            <sparkle:version>130</sparkle:version>
+            <sparkle:shortVersionString>1.2.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- **Safari recordings time script correctly:** a fraction of a second of script no longer reads as seconds.
+- **Sources lists only the page's own scripts on Safari devices,** not code run in the page from the console or an agent.
+- **Pinching the flame chart zooms where you pinch.**
+
+]]></description>
+            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.2.2/Facets-1.2.2.dmg" length="179952144" type="application/octet-stream" sparkle:edSignature="Gk2fSuoCA1mg/eoS9oOq9BWknTCGacXcpTSmrX0T/QWpPQc+5I30yIQBTABjIolz6001XMwfpbEbyGvqzRioDA=="/>
+        </item>
+        <item>
             <title>1.2.1</title>
             <pubDate>Thu, 03 Dec 2026 22:24:46 +0700</pubDate>
             <sparkle:version>125</sparkle:version>
@@ -28,26 +41,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.2/Facets-1.2.dmg" length="179548384" type="application/octet-stream" sparkle:edSignature="tVdUJMyxOiqi8ChYXPQBrhX3pl+lYyAlLU9vasJcN8tlumr0PLet/CFoevruYfMr5S1RoZQtOiKZpS89CLWRBw=="/>
-        </item>
-        <item>
-            <title>1.1</title>
-            <pubDate>Tue, 01 Dec 2026 08:31:30 +0700</pubDate>
-            <sparkle:version>112</sparkle:version>
-            <sparkle:shortVersionString>1.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **Tabs:** ⌘T opens a tab with its own site, devices and tools; tabs and windows come back as you left them.
-- **Single-page apps follow along:** a move to another address inside a web app spreads to every device, which keeps its app's state.
-- **Sync Clicks and Typing:** a click or what you type on one device happens on the others too.
-- **Developer tools where you want them:** docked at the bottom, left or right, or in a window of their own.
-- **Back and Forward** show the page they went to in the address field, and work from a mouse's back and forward buttons and swipes.
-- **A page's location** works on every device, after Facets asks once per site, as Safari does.
-- **MCP server** in Settings › Advanced, so an agent can drive every device: tabs, pages that are waited for until ready, element snapshots with refs, real clicks, taps, typing, keys and scrolling, custom screen sizes, console, network with request details, storage and cookies, audits, timings, screenshots of a page, an element or a region, and before-and-after or two-page comparisons.
-- **CPU throttling** in Conditions, for Chromium devices.
-- **Actual Size puts the devices in one row** that scrolls sideways, as the first Facets did.
-- **Icon buttons** take clicks across their whole box, not only on the symbol.
-
-]]></description>
-            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.1/Facets-1.1.dmg" length="179183105" type="application/octet-stream" sparkle:edSignature="VtTdCo4KdyIFWHlO2Bi3O9Q1upKblUWKj3jEJ3zoK67eaTA7j9k6WOopwyN2HA9cFSobm13VaI4t/3DMrmQ8Dg=="/>
         </item>
     </channel>
 </rss>
