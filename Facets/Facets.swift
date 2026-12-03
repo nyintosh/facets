@@ -759,7 +759,7 @@ final class Facets: Identifiable {
     /// Runs JavaScript that gives a promise in a pane's page, in either engine, and gives what the promise came to.
     func evaluateAsync(_ expression: String, in pane: Pane.ID, reply: @escaping (Any?) -> Void) {
         if let page = firefoxPages[pane] {
-            page.evaluate(expression, awaiting: true, reply: reply)
+            page.evaluate(expression, reply: reply)
         } else if let webView = webViews[pane] {
             webView.callAsyncJavaScript("return await \(expression)", arguments: [:], in: nil, in: .page) { result in
                 MainActor.assumeIsolated { reply(try? result.get()) }

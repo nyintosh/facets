@@ -111,8 +111,9 @@ final class Firefox {
         let process = Process()
         process.executableURL = app.appending(path: "Contents/MacOS/firefox")
         // Port 0: Firefox picks a free port and names it in its output. A new instance, so the person's own Firefox,
-        // with its own profile, can run beside it.
-        process.arguments = ["--remote-debugging-port", "0", "--profile", profile.path, "--new-instance"]
+        // with its own profile, can run beside it. Its first window opens on a blank page, as later ones do: Firefox's
+        // New Tab page runs no scripts from Facets, so a device given that window would never load.
+        process.arguments = ["--remote-debugging-port", "0", "--profile", profile.path, "--new-instance", "about:blank"]
         let output = Pipe()
         process.standardError = output
         process.standardOutput = FileHandle.nullDevice
@@ -490,7 +491,18 @@ final class FirefoxPage {
 
     func reload(ignoringCache: Bool = false) {
         guard let context else { return }
-        firefox.send("browsingContext.reload", ["context": context, "ignoreCache": ignoringCache, "wait": "none"])
+        guard ignoringCache else {
+            firefox.send("browsingContext.reload", ["context": context, "wait": "none"])
+            return
+        }
+        // Firefox refuses the reload's own "ignoreCache" ("not supported yet"), so the window skips the cache until
+        // the page has loaded again.
+        firefox.send("network.setCacheBehavior", ["cacheBehavior": "bypass", "contexts": [context]]) { [weak self] _ in
+            self?.firefox.send("browsingContext.reload", ["context": context, "wait": "complete"]) { [weak self] _ in
+                guard let self else { return }
+                disableCache(facets?.disablesCache == true)
+            }
+        }
     }
 
     func load(_ url: URL) {
@@ -528,16 +540,16 @@ final class FirefoxPage {
         evaluate("window.stop()") { _ in }
     }
 
-    /// Runs JavaScript in the page and gives its value as plain values; `awaiting` waits for a promise it gives.
-    /// `sandbox` runs it in a world of its own, apart from the page's scripts.
-    func evaluate(_ expression: String, awaiting: Bool = false, sandbox: String? = nil, reply: @escaping (Any?) -> Void) {
+    /// Runs JavaScript in the page and gives its value as plain values, waiting for a promise it gives, as the other
+    /// engines' callers expect. `sandbox` runs it in a world of its own, apart from the page's scripts.
+    func evaluate(_ expression: String, sandbox: String? = nil, reply: @escaping (Any?) -> Void) {
         guard let context else { return reply(nil) }
         var target: [String: Any] = ["context": context]
         target["sandbox"] = sandbox
         firefox.send("script.evaluate", [
             "expression": expression,
             "target": target,
-            "awaitPromise": awaiting,
+            "awaitPromise": true,
             "resultOwnership": "none",
             "serializationOptions": ["maxObjectDepth": Self.objectDepth],
         ]) { result in
@@ -633,12 +645,15 @@ final class FirefoxPage {
         case "browsingContext.load":
             facets.loadingChanged(paneID, progress: 1, loading: false)
             guard let address, address.scheme != "about" else { return }
-            facets.addressChanged(address, in: paneID)
-            reportHistory()
-            evaluate("document.title") { [weak self] title in
-                guard let self else { return }
-                facets.titleChanged(title as? String ?? "")
-                facets.findIcon(in: paneID)
+            pageLoaded(address)
+        case "script.realmCreated":
+            // A page Back or Forward brings back from Firefox's back-forward cache gets a new realm but no load
+            // event; its document is complete already, where a page loading anew is still being read.
+            guard facets.loadProgress[paneID] != nil, params["sandbox"] == nil else { return }
+            evaluate("document.readyState == 'complete' ? location.href : ''") { [weak self] href in
+                guard let self, let address = (href as? String).flatMap(URL.init(string:)), address.scheme != nil else { return }
+                facets.loadingChanged(paneID, progress: 1, loading: false)
+                pageLoaded(address)
             }
         case "browsingContext.fragmentNavigated", "browsingContext.historyUpdated":
             if let address {
@@ -666,6 +681,18 @@ final class FirefoxPage {
     // A load's progress has no measure in BiDi; these mark its start and its document being read.
     private static let startedProgress = 0.1
     private static let parsedProgress = 0.6
+
+    /// The page has loaded: its address, title and icon, and whether it can go back or forward.
+    private func pageLoaded(_ address: URL) {
+        guard let facets else { return }
+        facets.addressChanged(address, in: paneID)
+        reportHistory()
+        evaluate("document.title") { [weak self] title in
+            guard let self else { return }
+            facets.titleChanged(title as? String ?? "")
+            facets.findIcon(in: paneID)
+        }
+    }
 
     /// Back and Forward, from the page's own Navigation API.
     private func reportHistory() {
