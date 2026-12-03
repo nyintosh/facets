@@ -3,6 +3,17 @@
     <channel>
         <title>Facets</title>
         <item>
+            <title>1.2.1</title>
+            <pubDate>Thu, 03 Dec 2026 22:24:46 +0700</pubDate>
+            <sparkle:version>125</sparkle:version>
+            <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- **Firefox notices fit narrow panes:** the buttons stack when a pane is too narrow for them side by side, instead of spilling past its edge.
+
+]]></description>
+            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.2.1/Facets-1.2.1.dmg" length="179553711" type="application/octet-stream" sparkle:edSignature="mfD8mEXvrC4TbpPop6fcrk8Mqp3ItICSI2GQjpFS7sqW5YZfjb8f5gt3RGmTgcHbX9mmuaaFr5pP40bYkWJnCQ=="/>
+        </item>
+        <item>
             <title>1.2</title>
             <pubDate>Thu, 03 Dec 2026 22:06:38 +0700</pubDate>
             <sparkle:version>123</sparkle:version>
@@ -37,22 +48,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.1/Facets-1.1.dmg" length="179183105" type="application/octet-stream" sparkle:edSignature="VtTdCo4KdyIFWHlO2Bi3O9Q1upKblUWKj3jEJ3zoK67eaTA7j9k6WOopwyN2HA9cFSobm13VaI4t/3DMrmQ8Dg=="/>
-        </item>
-        <item>
-            <title>1.0</title>
-            <pubDate>Sun, 29 Nov 2026 12:27:41 +0700</pubDate>
-            <sparkle:version>88</sparkle:version>
-            <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **One website on every device at once,** in the real engines: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome, Edge, Opera, Brave and Samsung Internet. Each device has its real screen size, user agent and touch.
-- **Developer tools for every device:** Elements, Console, Network, Application, Sources with a debugger, Performance and Audits, docked under the devices, for one device or all of them, in both engines.
-- **Screenshots** of one device or all, the visible part or the full page, at real pixel size.
-- **Conditions** for every device: light or dark, reduced motion, slow or no network, and a place.
-- **Compare** two devices, or one before and after a change.
-- **History,** with suggestions as you type.
-- **Updates** from Check for Updates… in the Facets menu.
-]]></description>
-            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.0/Facets-1.0.dmg" length="178643214" type="application/octet-stream" sparkle:edSignature="H2pHrHV7qM1dlAdeQFce7eRYbJx/tfAx+ZT19vjSoyUwKizvBcSfFDZ8WLlI7JCxvT3iJrPUoiEi97ET4hk5BA=="/>
         </item>
     </channel>
 </rss>
