@@ -6,6 +6,7 @@
 - **Edge and Brave are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
 - **Edge, Brave and Opera are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
 - **MCP names a device with its browser,** such as "Pixel 10 / Chrome", where a tab has the same device in two browsers.
+- **Firefox on Mac, Windows and Android,** in the real Gecko engine: each Firefox device is a window of the installed Firefox, set up as the device and kept in step with the others, with its console, requests, screenshots, audits and conditions in Facets.
 
 ## [1.1]
 - **Tabs:** ⌘T opens a tab with its own site, devices and tools; tabs and windows come back as you left them.

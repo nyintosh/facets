@@ -117,7 +117,10 @@ extension Facets {
 
     /// `page` is the whole page's rectangle for a full-page screenshot, nil for the part in view.
     private func capture(_ pane: Pane, _ device: Device, _ page: CGRect?, _ reply: @escaping (Data?) -> Void) {
-        if chromiumViews[pane.id] != nil {
+        if let firefox = firefoxPages[pane.id] {
+            // Firefox draws the whole page itself, at the pixel ratio its window was given.
+            firefox.capture(fullPage: page != nil, reply: reply)
+        } else if chromiumViews[pane.id] != nil {
             var params: [String: Any] = ["format": "png"]
             if let page {
                 params["captureBeyondViewport"] = true

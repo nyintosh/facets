@@ -12,9 +12,9 @@ struct Device: Identifiable, Hashable {
             case .iOS: ["Safari", "Chrome", "Firefox"]
             // iPadOS browsers ask for desktop sites by default and send the Mac Safari user agent.
             case .iPadOS: ["Safari"]
-            case .android: ["Chrome", "Samsung Internet"]
-            case .macOS: ["Safari", "Chrome"]
-            case .windows: ["Chrome"]
+            case .android: ["Chrome", "Samsung Internet", "Firefox"]
+            case .macOS: ["Safari", "Chrome", "Firefox"]
+            case .windows: ["Chrome", "Firefox"]
             }
         }
     }
@@ -82,10 +82,10 @@ struct Device: Identifiable, Hashable {
 }
 
 /// What a browser on a device sends, and the engine that draws it. Every iOS and iPadOS browser is WebKit, like Safari;
-/// the others are Chromium.
+/// Firefox elsewhere is Gecko, in a real Firefox; the others are Chromium.
 struct Identity {
     enum Engine {
-        case webKit, chromium
+        case webKit, chromium, firefox
     }
 
     let engine: Engine
@@ -99,8 +99,10 @@ struct Identity {
     private static let safari = "27.2"
     // Chromium browsers report the engine that really draws the page, so their user agent and the rendering agree.
     private static let chrome = "\(Chromium.majorVersion)"
-    // Firefox 161 was stable on 27 Nov 2026; Samsung Internet isn't published anywhere to read.
+    // Firefox 161 was stable on 27 Nov 2026; Samsung Internet isn't published anywhere to read. Firefox devices report
+    // the installed Firefox that draws them, as Chromium devices do.
     private static let firefox = "161.0"
+    private static let gecko = "\(Firefox.majorVersion ?? "161").0"
     private static let samsungInternet = "28.0"
 
     private static let iPhoneOS = "iPhone; CPU iPhone OS 18_6 like Mac OS X"
@@ -133,6 +135,7 @@ struct Identity {
         case .android:
             platform = "Linux armv81"
             userAgent = switch browser {
+            case "Firefox": "Mozilla/5.0 (Android \(device.osVersion.prefix { $0 != "." }); Mobile; rv:\(gecko)) Gecko/\(gecko) Firefox/\(gecko)"
             case "Samsung Internet": "Mozilla/5.0 (\(androidOS)) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/\(samsungInternet) \(chrome) \(mobileSafari)"
             default: "Mozilla/5.0 (\(androidOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) \(mobileSafari)"
             }
@@ -140,14 +143,21 @@ struct Identity {
             platform = "MacIntel"
             userAgent = switch browser {
             case "Safari": "Mozilla/5.0 (\(macOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) Safari/605.1.15"
+            case "Firefox": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:\(gecko)) Gecko/20100101 Firefox/\(gecko)"
             default: "Mozilla/5.0 (\(macOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
             }
         case .windows:
             platform = "Win32"
-            userAgent = "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
+            userAgent = switch browser {
+            case "Firefox": "Mozilla/5.0 (\(windowsOS); rv:\(gecko)) Gecko/20100101 Firefox/\(gecko)"
+            default: "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
+            }
         }
 
         let webKit = device.platform == .iOS || device.platform == .iPadOS || browser == "Safari"
+        if !webKit, browser == "Firefox" {
+            return Identity(engine: .firefox, userAgent: userAgent, platform: platform)
+        }
         guard !webKit, let brand = brands[browser] else {
             return Identity(engine: .webKit, userAgent: userAgent, platform: platform)
         }

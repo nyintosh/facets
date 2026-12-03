@@ -255,10 +255,7 @@ struct WebPane: NSViewRepresentable {
         let identity = Identity.of(device, pane.browser)
         webView.customUserAgent = identity.userAgent
         let touchPoints = device.touch ? 5 : 0
-        let source = """
-        Object.defineProperty(Navigator.prototype, 'platform', { get: () => '\(identity.platform)' });
-        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => \(touchPoints) });
-        """
+        let source = PaneScript.identity(platform: identity.platform, touchPoints: touchPoints)
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))

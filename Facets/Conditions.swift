@@ -146,6 +146,8 @@ extension Facets {
             } else {
                 view.sendDevToolsMethod("Emulation.clearGeolocationOverride", params: [:])
             }
+        } else if let page = firefoxPages[pane] {
+            page.emulate(conditions)
         } else if let webView = webViews[pane] {
             // A web view's own appearance is what its page sees as the colour scheme.
             switch conditions.appearance {

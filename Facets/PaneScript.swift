@@ -12,8 +12,18 @@ enum PaneScript {
     private static let touchCircle = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='10' fill='rgba(0,0,0,0.25)' stroke='white' stroke-width='2'/></svg>"
     static let touchCursorAddress = "data:image/svg+xml," + touchCircle
 
-    static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true, providesLocation: true)
-    static let chromium = marked(source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false, providesLocation: false), as: "page")
+    static let webKit = source(post: "window.webkit.messageHandlers.\(channel).postMessage(message)", reportsConsole: true, providesLocation: true, reportsFollowing: false)
+    static let chromium = marked(source(post: "window.\(channel)(JSON.stringify(message))", reportsConsole: false, providesLocation: false, reportsFollowing: false), as: "page")
+    /// For Firefox, a function that gets its BiDi channel as its argument.
+    static let firefox = "(channel) => {\n" + source(post: "channel(JSON.stringify(message))", reportsConsole: true, providesLocation: false, reportsFollowing: true) + "\n}"
+
+    /// Makes the page's own checks agree with the user agent a pane sends.
+    static func identity(platform: String, touchPoints: Int) -> String {
+        """
+        Object.defineProperty(Navigator.prototype, 'platform', { get: () => '\(platform)' });
+        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => \(touchPoints) });
+        """
+    }
 
     /// The addresses the app's own code in a page has, so a recording of the page's script leaves it out: WebKit gives
     /// every user script its own `user-script:` address; Chromium takes the address the script names (`marked`).
@@ -224,7 +234,7 @@ enum PaneScript {
         "window.__facetsLocated?.(\(id), null, { code: \(code), message: \(StorageItem.quoted(message)) })"
     }
 
-    private static func source(post: String, reportsConsole: Bool, providesLocation: Bool) -> String {
+    private static func source(post: String, reportsConsole: Bool, providesLocation: Bool, reportsFollowing: Bool) -> String {
         """
         (() => {
           if (window.__facetsScrollTo) return;
@@ -334,6 +344,15 @@ enum PaneScript {
             navigator.geolocation.watchPosition = (success, failure, options) => ask(success, failure, options, true);
             navigator.geolocation.clearWatch = id => { calls.delete(id); };
           }
+          // A page the person opens (a link or a form) opens in every pane. Firefox reports no user gesture with a
+          // navigation, so the page tells it by the Navigation API; a site's own redirect stays in its pane.
+          if (\(reportsFollowing) && window.navigation) {
+            navigation.addEventListener('navigate', event => {
+              if (event.userInitiated && !event.destination.sameDocument && (event.navigationType === 'push' || event.navigationType === 'replace')) {
+                post({ kind: 'follow', url: event.destination.url });
+              }
+            });
+          }
           let routing = false;
           const pushState = history.pushState;
           history.pushState = function (...values) {
@@ -412,6 +431,7 @@ enum PaneMessage {
     case clicked(selector: String)
     case typed(selector: String, value: String, checked: Bool)
     case locationWanted(id: Int, origin: String)
+    case followed(URL)
 
     /// From the message object the script posts: a dictionary from WebKit, or its JSON text from Chromium.
     init?(_ body: Any) {
@@ -436,6 +456,9 @@ enum PaneMessage {
         case "click":
             guard let selector = message["selector"] as? String else { return nil }
             self = .clicked(selector: selector)
+        case "follow":
+            guard let url = (message["url"] as? String).flatMap(URL.init(string:)) else { return nil }
+            self = .followed(url)
         case "location":
             guard let id = message["id"] as? Int, let origin = message["origin"] as? String else { return nil }
             self = .locationWanted(id: id, origin: origin)

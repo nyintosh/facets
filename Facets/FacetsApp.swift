@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Tabs.shared.quit()
+        Firefox.shared.quit()
         Chromium.closeAllBrowsers { sender.reply(toApplicationShouldTerminate: true) }
         // A browser that never closes must not keep the app from quitting: it has been seen to happen, for a reason
         // not yet found. Past this long the app leaves anyway, without Chromium's own shutdown. The clock runs off the

@@ -105,21 +105,27 @@ struct ToolsDock: View {
             switch facets.toolsTab {
             case .elements:
                 // One device's document at a time: the one chosen, or the first.
-                if let pane = shown ?? facets.panes.first {
+                if let pane = shown ?? facets.panes.first, Self.isFirefox(pane) {
+                    firefoxUnavailable(pane)
+                } else if let pane = shown ?? facets.panes.first {
                     ElementsView(pane: pane, filter: filter)
                         .id(pane.id)
                 } else {
                     ContentUnavailableView("No Devices", systemImage: "rectangle.on.rectangle")
                 }
             case .application:
-                if let pane = shown ?? facets.panes.first {
+                if let pane = shown ?? facets.panes.first, Self.isFirefox(pane) {
+                    firefoxUnavailable(pane)
+                } else if let pane = shown ?? facets.panes.first {
                     ApplicationView(pane: pane, filter: filter)
                         .id(pane.id)
                 } else {
                     ContentUnavailableView("No Devices", systemImage: "rectangle.on.rectangle")
                 }
             case .sources:
-                if let pane = shown ?? facets.panes.first {
+                if let pane = shown ?? facets.panes.first, Self.isFirefox(pane) {
+                    firefoxUnavailable(pane)
+                } else if let pane = shown ?? facets.panes.first {
                     SourcesView(pane: pane, filter: filter)
                         .id(pane.id)
                 } else {
@@ -259,9 +265,29 @@ struct ToolsDock: View {
         .help("Dock Side")
     }
 
+    private static func isFirefox(_ pane: Pane) -> Bool {
+        Device.named(pane.device).map { Identity.of($0, pane.browser).engine == .firefox } ?? false
+    }
+
+    /// Firefox's BiDi reaches a page's console, requests and scripts, not its document's styles, its storage or its
+    /// debugger; those are in Firefox's own tools, in its window.
+    private func firefoxUnavailable(_ pane: Pane) -> some View {
+        ContentUnavailableView {
+            Label("Not Available for Firefox", systemImage: "macwindow")
+        } description: {
+            Text("\(facets.toolsTab.rawValue) for \(pane.device) is in Firefox’s own tools, in its window. Console, Network, Performance and Audits work here.")
+        } actions: {
+            Button("Show Firefox Window") { facets.openInspector(pane.id) }
+        }
+    }
+
     private func inspectorTitle(_ shown: Pane?) -> String {
         guard let shown, let device = Device.named(shown.device) else { return "Choose a device to open its browser’s own tools" }
-        return Identity.of(device, shown.browser).engine == .chromium ? "Open Chrome DevTools" : "Open Web Inspector"
+        return switch Identity.of(device, shown.browser).engine {
+        case .chromium: "Open Chrome DevTools"
+        case .firefox: "Show Firefox Window"
+        case .webKit: "Open Web Inspector"
+        }
     }
 
     /// The open tab's filter.

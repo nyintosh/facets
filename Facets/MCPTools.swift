@@ -1134,7 +1134,12 @@ enum MCPTools {
         return tabs.map { facets in
             let devices = facets.panes.map { pane in
                 let size = pane.screen
-                let engine = Device.named(pane.device).map { Identity.of($0, pane.browser).engine == .chromium ? "Chromium" : "WebKit" } ?? ""
+                let engine = switch Device.named(pane.device).map({ Identity.of($0, pane.browser).engine }) {
+                case .chromium: "Chromium"
+                case .firefox: "Gecko, in a Firefox window"
+                case .webKit: "WebKit"
+                case nil: ""
+                }
                 let touch = pane.usesTouch ? ", touch" : ""
                 return "  \(pane.device), \(pane.browser) (\(engine)), \(Int(size.width)) × \(Int(size.height))\(pane.customScreen == nil ? "" : " (set)")\(pane.landscape ? ", landscape" : "")\(touch)"
             }

@@ -170,7 +170,14 @@ extension Facets {
             reply(nil)
             return
         }
-        if let webView = webViews[pane] {
+        if let page = firefoxPages[pane] {
+            // Firefox: a sandbox of its own in the page, by BiDi.
+            page.evaluate(axe + "; 1", sandbox: Self.auditWorld) { _ in
+                page.evaluate(AuditIssue.script, awaiting: true, sandbox: Self.auditWorld) { value in
+                    reply(AuditIssue.issues(json: value))
+                }
+            }
+        } else if let webView = webViews[pane] {
             let world = WKContentWorld.world(name: Self.auditWorld)
             webView.evaluateJavaScript(axe + "; 1", in: nil, in: world) { _ in
                 MainActor.assumeIsolated {

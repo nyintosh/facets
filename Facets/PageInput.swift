@@ -79,7 +79,9 @@ final class Answered {
 extension Facets {
     /// A click; on a device in touch mode a tap, since each engine's touch mode turns the mouse into a finger.
     func click(at point: CGPoint, in pane: Pane, count: Int = 1) async {
-        if let view = chromiumViews[pane.id] {
+        if let page = firefoxPages[pane.id] {
+            await page.click(at: point, count: count, touch: pane.usesTouch)
+        } else if let view = chromiumViews[pane.id] {
             let point = drawn(point, in: pane, view)
             // Sent together: in touch mode Chromium answers the press only after the release, and a press held
             // waiting for that answer turns into a long press.
@@ -101,6 +103,10 @@ extension Facets {
     /// there the element under the point gets the events a pointer arriving sends, made in the page (untrusted),
     /// and stylesheet `:hover` rules don't apply.
     func hover(at point: CGPoint, in pane: Pane) async -> Bool {
+        if let page = firefoxPages[pane.id] {
+            await page.hover(at: point)
+            return true
+        }
         if let view = chromiumViews[pane.id] {
             let point = drawn(point, in: pane, view)
             await send("Input.dispatchMouseEvent", ["type": "mouseMoved", "x": point.x, "y": point.y], to: pane.id)
@@ -122,7 +128,9 @@ extension Facets {
 
     /// Types text where the page's focus is, a key at a time in WebKit; a line break presses Enter.
     func type(_ text: String, in pane: Pane) async {
-        if chromiumViews[pane.id] != nil {
+        if let page = firefoxPages[pane.id] {
+            await page.type(text)
+        } else if chromiumViews[pane.id] != nil {
             for (index, line) in text.components(separatedBy: "\n").enumerated() {
                 if index > 0, let enter = PageKey("Enter") {
                     await press(enter, modifiers: [], in: pane)
@@ -145,7 +153,9 @@ extension Facets {
     }
 
     func press(_ key: PageKey, modifiers: [String], in pane: Pane) async {
-        if chromiumViews[pane.id] != nil {
+        if let page = firefoxPages[pane.id] {
+            await page.press(key, modifiers: modifiers)
+        } else if chromiumViews[pane.id] != nil {
             var event: [String: Any] = ["key": key.key, "code": key.code, "windowsVirtualKeyCode": key.windowsCode, "modifiers": modifiers.compactMap { PageKey.modifiers[$0]?.chromium }.reduce(0, |)]
             event["type"] = key.text == nil ? "rawKeyDown" : "keyDown"
             event["text"] = key.text

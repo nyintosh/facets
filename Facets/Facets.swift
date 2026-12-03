@@ -136,8 +136,13 @@ final class Facets: Identifiable {
                 notice = "Offline applies to Chromium devices; Safari devices stay online"
             } else if conditions.region != .system, oldValue.region != conditions.region, !webViews.isEmpty {
                 notice = "\(conditions.region.rawValue)’s language and time zone apply to Chromium devices; Safari devices keep this Mac’s"
-            } else if conditions.cpu != .full, oldValue.cpu != conditions.cpu, !webViews.isEmpty {
-                notice = "CPU throttling applies to Chromium devices; Safari devices run at full speed"
+            } else if conditions.cpu != .full, oldValue.cpu != conditions.cpu, !webViews.isEmpty || !firefoxPages.isEmpty {
+                let others = [webViews.isEmpty ? nil : "Safari", firefoxPages.isEmpty ? nil : "Firefox"].compactMap { $0 }.joined(separator: " and ")
+                notice = "CPU throttling applies to Chromium devices; \(others) devices run at full speed"
+            } else if conditions.reducedMotion, !oldValue.reducedMotion, !firefoxPages.isEmpty {
+                notice = "Reduce Motion applies to Safari and Chromium devices; Firefox devices keep this Mac’s setting"
+            } else if conditions.network != .full, conditions.network != .offline, oldValue.network != conditions.network, !firefoxPages.isEmpty {
+                notice = "\(conditions.network.rawValue) applies to Safari and Chromium devices; Firefox devices load at full speed"
             }
         }
     }
@@ -235,6 +240,8 @@ final class Facets: Identifiable {
     /// The pane browsers, for the toolbar's back, forward and reload.
     @ObservationIgnored var webViews: [Pane.ID: WKWebView] = [:]
     @ObservationIgnored var chromiumViews: [Pane.ID: ChromiumView] = [:]
+    /// Firefox panes' pages, each a window of the Firefox that Facets drives.
+    @ObservationIgnored var firefoxPages: [Pane.ID: FirefoxPage] = [:]
     /// Each WebKit pane's inspector protocol; Chromium panes have theirs in their view.
     @ObservationIgnored var webKitInspectors: [Pane.ID: WebKitInspector] = [:]
 
@@ -284,6 +291,7 @@ final class Facets: Identifiable {
             let script = "location.assign(\(StorageItem.quoted(target.absoluteString)))"
             webViews.values.forEach { $0.evaluateJavaScript(script) }
             chromiumViews.values.forEach { $0.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script]) }
+            firefoxPages.values.forEach { $0.evaluate(script) { _ in } }
         } else {
             url = target
         }
@@ -394,6 +402,7 @@ final class Facets: Identifiable {
         clearNetworkLogs()
         webViews.values.forEach { $0.goBack() }
         chromiumViews.values.forEach { $0.goBack() }
+        firefoxPages.values.forEach { $0.goBack() }
     }
 
     func goForward() {
@@ -407,23 +416,27 @@ final class Facets: Identifiable {
         clearNetworkLogs()
         webViews.values.forEach { $0.goForward() }
         chromiumViews.values.forEach { $0.goForward() }
+        firefoxPages.values.forEach { $0.goForward() }
     }
 
     func reload() {
         clearNetworkLogs()
         webViews.values.forEach { $0.reload() }
         chromiumViews.values.forEach { $0.reload() }
+        firefoxPages.values.forEach { $0.reload() }
     }
 
     func reloadFromOrigin() {
         clearNetworkLogs()
         webViews.values.forEach { $0.reloadFromOrigin() }
         chromiumViews.values.forEach { $0.reloadFromOrigin() }
+        firefoxPages.values.forEach { $0.reload(ignoringCache: true) }
     }
 
     func stopLoading() {
         webViews.values.forEach { $0.stopLoading() }
         chromiumViews.values.forEach { $0.stopLoading() }
+        firefoxPages.values.forEach { $0.stopLoading() }
     }
 
     func loadingChanged(_ pane: Pane.ID, progress: Double, loading: Bool) {
@@ -464,6 +477,8 @@ final class Facets: Identifiable {
         case .routed(let url):
             route = url
             self.url = url
+        case .followed(let url):
+            self.url = url
         case .clicked(let selector):
             if syncInteractions {
                 run(PaneScript.click(selector), besides: pane)
@@ -500,13 +515,19 @@ final class Facets: Identifiable {
         for (id, view) in chromiumViews where id != pane {
             view.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script])
         }
+        for (id, page) in firefoxPages where id != pane {
+            page.evaluate(script) { _ in }
+        }
     }
 
     /// Opens the pane engine's own inspector in a window of its own: Chrome DevTools for a Chromium pane, Web Inspector
-    /// for a WebKit pane.
+    /// for a WebKit pane; a Firefox pane's window comes to the front.
     func openInspector(_ pane: Pane.ID) {
         if let view = chromiumViews[pane] {
             view.showDevTools()
+        } else if let page = firefoxPages[pane] {
+            // Firefox's own tools open from its window.
+            page.show()
         } else {
             webKitInspectors[pane]?.show()
         }
@@ -680,7 +701,9 @@ final class Facets: Identifiable {
 
     /// Turns a pane's cache off or back on, in its engine's way.
     func applyCacheSetting(to pane: Pane.ID) {
-        if chromiumViews[pane] != nil {
+        if let page = firefoxPages[pane] {
+            page.disableCache(disablesCache)
+        } else if chromiumViews[pane] != nil {
             inspector(pane, send: "Network.setCacheDisabled", params: ["cacheDisabled": disablesCache]) { _ in }
         } else {
             webKitInspectors[pane]?.connect()
@@ -720,7 +743,9 @@ final class Facets: Identifiable {
 
     /// Runs JavaScript in a pane's page, in either engine, and gives what it returned (text, a number or a truth value).
     func evaluate(_ script: String, in pane: Pane.ID, reply: @escaping (Any?) -> Void) {
-        if let webView = webViews[pane] {
+        if let page = firefoxPages[pane] {
+            page.evaluate(script, reply: reply)
+        } else if let webView = webViews[pane] {
             webView.evaluateJavaScript(script) { value, _ in
                 MainActor.assumeIsolated { reply(value) }
             }
@@ -733,7 +758,9 @@ final class Facets: Identifiable {
 
     /// Runs JavaScript that gives a promise in a pane's page, in either engine, and gives what the promise came to.
     func evaluateAsync(_ expression: String, in pane: Pane.ID, reply: @escaping (Any?) -> Void) {
-        if let webView = webViews[pane] {
+        if let page = firefoxPages[pane] {
+            page.evaluate(expression, awaiting: true, reply: reply)
+        } else if let webView = webViews[pane] {
             webView.callAsyncJavaScript("return await \(expression)", arguments: [:], in: nil, in: .page) { result in
                 MainActor.assumeIsolated { reply(try? result.get()) }
             }
@@ -798,6 +825,8 @@ final class Facets: Identifiable {
     /// Starts recording what a pane's page does: where its script time goes, and its timeline of style, layout,
     /// paint and frames.
     func startRecording(_ pane: Pane.ID) {
+        // Firefox's BiDi has no script profiler or timeline; its load timings still show.
+        guard firefoxPages[pane] == nil else { return }
         profiling.insert(pane)
         timelines[pane] = nil
         metricsAtStart[pane] = nil
@@ -916,6 +945,7 @@ final class Facets: Identifiable {
         let script = StyleChange.script(applying: StyleChange.css(styleChanges, important: true))
         webViews[pane]?.evaluateJavaScript(script)
         chromiumViews[pane]?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": script])
+        firefoxPages[pane]?.evaluate(script) { _ in }
     }
 
     /// An element's rules and computed properties.
@@ -992,6 +1022,9 @@ final class Facets: Identifiable {
         chromiumViews[pane]?.sendDevToolsMethod("Runtime.evaluate", params: ["expression": code, "replMode": true, "includeCommandLineAPI": true, "generatePreview": true]) { [weak self] _, result in
             self?.log(ConsoleEntry.devToolsResult(result), in: pane)
         }
+        firefoxPages[pane]?.run(code) { [weak self] text, threw in
+            self?.log(ConsoleEntry(level: threw ? .error : .result, text: text), in: pane)
+        }
     }
 
     /// Loads the failed page again in that pane only.
@@ -1000,6 +1033,7 @@ final class Facets: Identifiable {
         loadErrors[pane] = nil
         webViews[pane]?.load(URLRequest(url: url))
         chromiumViews[pane]?.load(url)
+        firefoxPages[pane]?.load(url)
     }
 
     /// The site, as the address field shows it until it's focused.

@@ -101,6 +101,8 @@ struct PaneView: View {
                     case .chromium:
                         ContentUnavailableView("Chromium Couldn’t Start", systemImage: "exclamationmark.triangle", description: Text("Quit Facets and open it again to use \(pane.browser)."))
                             .background(.background)
+                    case .firefox:
+                        FirefoxPane(pane: pane, url: facets.url, facets: facets)
                     case .webKit, nil:
                         WebPane(pane: pane, url: facets.url, facets: facets)
                     }

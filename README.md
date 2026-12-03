@@ -35,11 +35,11 @@ Facets is signed with a Developer ID and notarized by Apple, so it opens without
 
 Type a site in the address field and it opens on every device in the window: phones, tablets, laptops and desktops, each at its real screen size and in the browser you choose for it. Follow a link in one and the others follow, single-page apps included. Scroll one and, with Sync Scrolling on, the others scroll to the same point of the page; with Sync Clicks and Typing on, a click or what you type in one happens in the others too.
 
-Each page is drawn by the engine that draws it on the real device: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome and Samsung Internet. Each device sends what its browser sends: the user agent, `navigator.platform`, client hints and touch support.
+Each page is drawn by the engine that draws it on the real device: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome and Samsung Internet, and Gecko for Firefox on Mac, Windows and Android, in the Firefox installed on the Mac. Each device sends what its browser sends: the user agent, `navigator.platform`, client hints and touch support.
 
 ### Features
 
-- **Real engines.** WebKit and Chromium side by side, so a bug in one engine shows up next to the other.
+- **Real engines.** WebKit, Chromium and Gecko side by side, so a bug in one engine shows up next to the others.
 - **Devices that behave like devices.** Phones and tablets get mobile layout and report a touch screen. With Touch on (the hand on a device's bar), the mouse acts as a finger: a click is a tap, dragging scrolls with momentum, and hover stops.
 - **Open in Simulator.** An iPhone or iPad opens in Xcode's iOS Simulator, in real Mobile Safari, on the same page, and follows the page as you browse.
 - **Rotate and fold.** Turn a phone or tablet to landscape, and open or close a foldable.
@@ -83,7 +83,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 ## Limits
 
 - A WebKit pane on the Mac can't switch stylesheet `@media (hover: …)` and `(pointer: …)` rules or show a notch's safe areas. Open in Simulator for those.
-- Firefox is offered on iPhone, where it uses WebKit. Firefox on Mac, Windows and Android isn't available yet.
+- Firefox can't be drawn inside another app, so a Firefox device is a window of the installed Firefox, which Facets starts with a profile of its own and keeps in step over WebDriver BiDi. Its window is sized to the device where the screen has room. In the developer tools it has Console, Network, Performance's load timings and Audits; Elements, Application, Sources and Recording are in Firefox's own tools. Reduce Motion and network speeds don't apply to it, and its touch is the same page script as Safari's.
 - An unfolded foldable is one flat screen; the fold's viewport segments aren't emulated.
 - Sync Scrolling follows the page's main scroll, not scrollable areas inside it.
 - Sync Clicks and Typing finds an element by its place in the page, so a device whose layout has a different set of elements may miss it or reach another one.
