@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.2]
+- **Safari recordings time script correctly:** a fraction of a second of script no longer reads as seconds.
+- **Sources lists only the page's own scripts on Safari devices,** not code run in the page from the console or an agent.
+- **Pinching the flame chart zooms where you pinch.**
+
 ## [1.2.1]
 - **Firefox notices fit narrow panes:** the buttons stack when a pane is too narrow for them side by side, instead of spilling past its edge.
 
