@@ -35,7 +35,7 @@ Facets is signed with a Developer ID and notarized by Apple, so it opens without
 
 Type a site in the address field and it opens on every device in the window: phones, tablets, laptops and desktops, each at its real screen size and in the browser you choose for it. Follow a link in one and the others follow, single-page apps included. Scroll one and, with Sync Scrolling on, the others scroll to the same point of the page; with Sync Clicks and Typing on, a click or what you type in one happens in the others too.
 
-Each page is drawn by the engine that draws it on the real device: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome, Edge, Opera, Brave and Samsung Internet. Each device sends what its browser sends: the user agent, `navigator.platform`, client hints and touch support.
+Each page is drawn by the engine that draws it on the real device: WebKit for Safari and every iPhone and iPad browser, Chromium for Chrome, Opera and Samsung Internet. Each device sends what its browser sends: the user agent, `navigator.platform`, client hints and touch support.
 
 ### Features
 

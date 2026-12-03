@@ -9,12 +9,12 @@ struct Device: Identifiable, Hashable {
         /// The browsers offered on this platform, the default first.
         var browsers: [String] {
             switch self {
-            case .iOS: ["Safari", "Chrome", "Firefox", "Edge"]
+            case .iOS: ["Safari", "Chrome", "Firefox"]
             // iPadOS browsers ask for desktop sites by default and send the Mac Safari user agent.
             case .iPadOS: ["Safari"]
-            case .android: ["Chrome", "Samsung Internet", "Edge", "Brave"]
-            case .macOS: ["Safari", "Chrome", "Edge", "Opera", "Brave"]
-            case .windows: ["Chrome", "Edge", "Opera", "Brave"]
+            case .android: ["Chrome", "Samsung Internet"]
+            case .macOS: ["Safari", "Chrome", "Opera"]
+            case .windows: ["Chrome", "Opera"]
             }
         }
     }
@@ -112,10 +112,8 @@ struct Identity {
 
     private static let brands = [
         "Chrome": "Google Chrome",
-        "Edge": "Microsoft Edge",
         "Samsung Internet": "Samsung Internet",
         "Opera": "Opera",
-        "Brave": "Brave",
     ]
 
     static func of(_ device: Device, _ browser: String) -> Identity {
@@ -129,7 +127,6 @@ struct Identity {
             userAgent = switch browser {
             case "Chrome": "Mozilla/5.0 (\(iPhoneOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/\(Self.chrome).0.0.0 Mobile/15E148 Safari/604.1"
             case "Firefox": "Mozilla/5.0 (\(iPhoneOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/\(firefox) Mobile/15E148 Safari/605.1.15"
-            case "Edge": "Mozilla/5.0 (\(iPhoneOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) EdgiOS/\(Self.chrome).0.0.0 Mobile/15E148 Safari/605.1.15"
             default: "Mozilla/5.0 (\(iPhoneOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) Mobile/15E148 Safari/604.1"
             }
         case .iPadOS:
@@ -139,22 +136,18 @@ struct Identity {
             platform = "Linux armv81"
             userAgent = switch browser {
             case "Samsung Internet": "Mozilla/5.0 (\(androidOS)) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/\(samsungInternet) \(chrome) \(mobileSafari)"
-            case "Edge": "Mozilla/5.0 (\(androidOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) \(mobileSafari) EdgA/\(Self.chrome).0.0.0"
-            // Brave sends Chrome's user agent; only its client hints name it.
             default: "Mozilla/5.0 (\(androidOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) \(mobileSafari)"
             }
         case .macOS:
             platform = "MacIntel"
             userAgent = switch browser {
             case "Safari": "Mozilla/5.0 (\(macOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) Safari/605.1.15"
-            case "Edge": "Mozilla/5.0 (\(macOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36 Edg/\(Self.chrome).0.0.0"
             case "Opera": "Mozilla/5.0 (\(macOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36 OPR/\(opera).0.0.0"
             default: "Mozilla/5.0 (\(macOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
             }
         case .windows:
             platform = "Win32"
             userAgent = switch browser {
-            case "Edge": "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36 Edg/\(Self.chrome).0.0.0"
             case "Opera": "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36 OPR/\(opera).0.0.0"
             default: "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
             }

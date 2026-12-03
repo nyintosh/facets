@@ -255,8 +255,16 @@ final class Facets: Identifiable {
         syncScrolling = saved?.syncScrolling ?? false
         syncInteractions = saved?.syncInteractions ?? false
         showsTools = saved?.showsTools ?? false
-        // Saved panes whose device or browser is no longer offered are dropped; with none left, the defaults open.
-        let panes = saved?.panes.filter { Device.named($0.device)?.platform.browsers.contains($0.browser) == true } ?? []
+        // Saved panes whose device is no longer offered are dropped; a browser no longer offered becomes the platform's
+        // default, as when a pane switches to a device without its browser. With no panes left, the defaults open.
+        let panes = saved?.panes.compactMap { saved -> Pane? in
+            guard let platform = Device.named(saved.device)?.platform else { return nil }
+            var pane = saved
+            if !platform.browsers.contains(pane.browser) {
+                pane.browser = platform.defaultBrowser
+            }
+            return pane
+        } ?? []
         self.panes = panes.isEmpty ? DeviceDefaults.devices.compactMap(Self.pane) : panes
     }
 

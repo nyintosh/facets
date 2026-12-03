@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A pane's page in Chromium, for Chrome, Edge, Opera, Brave and Samsung Internet, emulated through the DevTools
+/// A pane's page in Chromium, for Chrome, Opera and Samsung Internet, emulated through the DevTools
 /// protocol like Chrome DevTools' device mode: the page lays out at the device's screen size and Chromium draws it at
 /// `zoom`.
 struct ChromiumPane: NSViewRepresentable {
