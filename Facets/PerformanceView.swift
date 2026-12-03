@@ -299,7 +299,7 @@ private struct FlameChart: View {
                         .onChanged { pinch in
                             let from = pinchedFrom ?? zoom
                             pinchedFrom = from
-                            setZoom(from * pinch.magnification)
+                            setZoom(from * pinch.magnification, about: pinch.startAnchor.x)
                         }
                         .onEnded { _ in pinchedFrom = nil }
                 )
@@ -345,11 +345,13 @@ private struct FlameChart: View {
         setZoom(zoom * factor)
     }
 
-    private func setZoom(_ new: Double) {
-        let middle = start + profile.duration / zoom / 2
+    /// Zooms keeping the moment at `anchor` (a share of the chart's width) where it is: the middle for the buttons,
+    /// where the pinch began for a pinch.
+    private func setZoom(_ new: Double, about anchor: Double = 0.5) {
+        let held = start + profile.duration / zoom * anchor
         zoom = min(max(new, Self.zooms.lowerBound), Self.zooms.upperBound)
         let visible = profile.duration / zoom
-        start = clamped(middle - visible / 2, visible: visible)
+        start = clamped(held - visible * anchor, visible: visible)
     }
 
     private func clamped(_ value: Double, visible: Double) -> Double {
