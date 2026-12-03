@@ -198,6 +198,26 @@ private struct AddressTextField: NSViewRepresentable {
     final class Field: NSTextField {
         var fullAddress = ""
         var focused: (() -> Void)?
+        /// A focus request not taken yet: a new tab's field asks before it's in its window, or before that window is
+        /// key, and AppKit would drop it.
+        var wantsFocus = false
+        private var keyObserver: NSObjectProtocol?
+
+        func focusIfWanted() {
+            guard wantsFocus, let window, window.isKeyWindow, window.makeFirstResponder(self) else { return }
+            wantsFocus = false
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            keyObserver.map(NotificationCenter.default.removeObserver)
+            keyObserver = window.map { window in
+                NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.focusIfWanted() }
+                }
+            }
+            focusIfWanted()
+        }
 
         override func becomeFirstResponder() -> Bool {
             // The full address goes in first, so the selection below covers all of it.
@@ -305,7 +325,8 @@ private struct AddressTextField: NSViewRepresentable {
         field.alphaValue = shown ? 1 : 0
         if focusRequests != context.coordinator.focusRequests {
             context.coordinator.focusRequests = focusRequests
-            field.window?.makeFirstResponder(field)
+            field.wantsFocus = true
+            field.focusIfWanted()
         }
     }
 }

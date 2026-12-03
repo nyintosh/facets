@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.2]
+- **A new tab starts in the address field,** ready to type, as a new window does.
+
 ## [1.1]
 - **Tabs:** ⌘T opens a tab with its own site, devices and tools; tabs and windows come back as you left them.
 - **Single-page apps follow along:** a move to another address inside a web app spreads to every device, which keeps its app's state.
