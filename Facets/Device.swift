@@ -13,8 +13,8 @@ struct Device: Identifiable, Hashable {
             // iPadOS browsers ask for desktop sites by default and send the Mac Safari user agent.
             case .iPadOS: ["Safari"]
             case .android: ["Chrome", "Samsung Internet"]
-            case .macOS: ["Safari", "Chrome", "Opera"]
-            case .windows: ["Chrome", "Opera"]
+            case .macOS: ["Safari", "Chrome"]
+            case .windows: ["Chrome"]
             }
         }
     }
@@ -99,8 +99,7 @@ struct Identity {
     private static let safari = "27.2"
     // Chromium browsers report the engine that really draws the page, so their user agent and the rendering agree.
     private static let chrome = "\(Chromium.majorVersion)"
-    // Opera 141 and Firefox 161 were stable on 27 Nov 2026; Samsung Internet isn't published anywhere to read.
-    private static let opera = "141"
+    // Firefox 161 was stable on 27 Nov 2026; Samsung Internet isn't published anywhere to read.
     private static let firefox = "161.0"
     private static let samsungInternet = "28.0"
 
@@ -113,7 +112,6 @@ struct Identity {
     private static let brands = [
         "Chrome": "Google Chrome",
         "Samsung Internet": "Samsung Internet",
-        "Opera": "Opera",
     ]
 
     static func of(_ device: Device, _ browser: String) -> Identity {
@@ -142,26 +140,18 @@ struct Identity {
             platform = "MacIntel"
             userAgent = switch browser {
             case "Safari": "Mozilla/5.0 (\(macOS)) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) Safari/605.1.15"
-            case "Opera": "Mozilla/5.0 (\(macOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36 OPR/\(opera).0.0.0"
             default: "Mozilla/5.0 (\(macOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
             }
         case .windows:
             platform = "Win32"
-            userAgent = switch browser {
-            case "Opera": "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36 OPR/\(opera).0.0.0"
-            default: "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
-            }
+            userAgent = "Mozilla/5.0 (\(windowsOS)) AppleWebKit/537.36 (KHTML, like Gecko) \(chrome) Safari/537.36"
         }
 
         let webKit = device.platform == .iOS || device.platform == .iPadOS || browser == "Safari"
         guard !webKit, let brand = brands[browser] else {
             return Identity(engine: .webKit, userAgent: userAgent, platform: platform)
         }
-        let brandVersion = switch browser {
-        case "Opera": opera
-        case "Samsung Internet": samsungInternet
-        default: Self.chrome
-        }
+        let brandVersion = browser == "Samsung Internet" ? samsungInternet : Self.chrome
         let versions = [(brand, String(brandVersion.prefix { $0 != "." })), ("Chromium", Self.chrome), ("Not_A Brand", "99")]
         let hintsPlatform = switch device.platform {
         case .android: "Android"

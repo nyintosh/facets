@@ -6,7 +6,7 @@ enum MCPTools {
     static let listener = MCPListener(server: MCP.Server(
         name: "Facets",
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-        instructions: "Facets shows one website on many devices at once (phones, tablets, laptops, desktops), each in a real browser engine: WebKit for Safari and every iOS browser, Chromium for Chrome, Opera and Samsung Internet. Open a page, take a snapshot to see each device's elements with refs, then click, tap, type, press keys, hover and scroll with real input (by ref, selector or point), wait for what should happen, and read each device's console, network, storage, accessibility audit and load timings, or take and compare screenshots. A tool acts on every device of the tab in front unless it names a device or a tab.",
+        instructions: "Facets shows one website on many devices at once (phones, tablets, laptops, desktops), each in a real browser engine: WebKit for Safari and every iOS browser, Chromium for Chrome and Samsung Internet. Open a page, take a snapshot to see each device's elements with refs, then click, tap, type, press keys, hover and scroll with real input (by ref, selector or point), wait for what should happen, and read each device's console, network, storage, accessibility audit and load timings, or take and compare screenshots. A tool acts on every device of the tab in front unless it names a device or a tab.",
         tools: definitions,
         call: respond
     ))
@@ -56,7 +56,7 @@ enum MCPTools {
     private static let definitions: [[String: Any]] = [
         tool("list_tabs", "Lists the open tabs, each with its id, page and devices (name, browser, engine and screen size). The tab in front is first.", [:]),
         tool("new_tab", "Opens a tab after the one in front, with the devices named (Settings' default devices when left out), and opens a page in it if one is given. Gives the tab's id.", [
-            "devices": ["type": "array", "items": ["type": "string"], "description": "The devices, each by its name in its platform's default browser, or as \"name / browser\" (\"MacBook Pro 14\\\" / Opera\"). Names: \(Device.all.map(\.name).joined(separator: ", "))."],
+            "devices": ["type": "array", "items": ["type": "string"], "description": "The devices, each by its name in its platform's default browser, or as \"name / browser\" (\"MacBook Pro 14\\\" / Chrome\"). Names: \(Device.all.map(\.name).joined(separator: ", "))."],
             "url": property("string", "A page to open in the new tab."),
             "wait_until": waitUntil,
         ]),
@@ -118,7 +118,7 @@ enum MCPTools {
         ]),
         tool("add_device", "Adds a device to a tab, in its platform's default browser or the one named.", [
             "device": ["type": "string", "enum": Device.all.map(\.name)],
-            "browser": property("string", "Safari, Chrome, Firefox, Opera or Samsung Internet, where the device's platform has it."),
+            "browser": property("string", "Safari, Chrome, Firefox or Samsung Internet, where the device's platform has it."),
             "tab": tab,
         ], required: ["device"]),
         tool("remove_device", "Removes a device from a tab.", [

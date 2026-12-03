@@ -4,6 +4,7 @@
 - **A new tab starts in the address field,** ready to type, as a new window does.
 - **Back from the first page** goes back to no page, as Safari goes back to its start page, and Forward opens it again.
 - **Edge and Brave are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
+- **Edge, Brave and Opera are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
 
 ## [1.1]
 - **Tabs:** ⌘T opens a tab with its own site, devices and tools; tabs and windows come back as you left them.
