@@ -548,7 +548,12 @@ final class Facets: Identifiable {
             }
             networkLogs[pane, default: NetworkLog()].apply(method, params)
         } else if method == "Debugger.scriptParsed" {
-            if let script = SourceScript(params) {
+            // WebKit names code run in a page (by the app, the console or an agent) by the page's own address, from
+            // its very start; the page's own scripts start after their `<script>` tag.
+            let page = webViews[pane]?.url.map { $0.absoluteString.prefix { $0 != "#" } }
+            let runInPage = page != nil && (params["url"] as? String)?.prefix { $0 != "#" } == page
+                && (params["startLine"] as? NSNumber)?.intValue == 0 && (params["startColumn"] as? NSNumber)?.intValue == 0
+            if !runInPage, let script = SourceScript(params) {
                 scripts[pane, default: []].append(script)
             }
         } else if method == "Debugger.paused" {
