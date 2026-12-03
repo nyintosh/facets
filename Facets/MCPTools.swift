@@ -43,7 +43,7 @@ enum MCPTools {
     private static let waitLimitMilliseconds = 10_000
 
     private static let tab = property("string", "A tab's id from list_tabs; the tab in front when left out.")
-    private static let device = property("string", "One device by its name, as list_tabs shows it; every device in the tab when left out.")
+    private static let device = property("string", "One device by its name, as list_tabs shows it, or as \"name / browser\" (\"Pixel 10 / Chrome\") where the tab has that device in more than one browser; every device in the tab when left out.")
     /// Where input goes: an element, or a point.
     private static let target: [String: Any] = [
         "selector": property("string", "A CSS selector; the first element it finds on each device."),
@@ -122,11 +122,11 @@ enum MCPTools {
             "tab": tab,
         ], required: ["device"]),
         tool("remove_device", "Removes a device from a tab.", [
-            "device": property("string", "The device's name, as list_tabs shows it."),
+            "device": property("string", "The device's name, as list_tabs shows it, or as \"name / browser\" where the tab has that device in more than one browser."),
             "tab": tab,
         ], required: ["device"]),
         tool("set_device", "Changes a device in a tab: its screen to any width and height (in CSS pixels, upright), turned to landscape or back, a foldable opened or closed, or back to its own screen. The device keeps its browser, pixel ratio, user agent and touch.", [
-            "device": property("string", "The device's name, as list_tabs shows it."),
+            "device": property("string", "The device's name, as list_tabs shows it, or as \"name / browser\" where the tab has that device in more than one browser."),
             "width": property("integer", "The screen's width when upright."),
             "height": property("integer", "The screen's height when upright."),
             "landscape": property("boolean", "Turned to landscape (true) or upright (false)."),
@@ -237,13 +237,13 @@ enum MCPTools {
             return failure(tabID == nil ? "No Facets window is open." : "No tab has that id; list_tabs gives the open ones.")
         }
         let deviceName = arguments["device"] as? String
-        let panes = facets.panes.filter { deviceName == nil || ["add_device", "remove_device", "set_device"].contains(tool) || $0.device == deviceName }
+        let panes = facets.panes.filter { deviceName == nil || ["add_device", "remove_device", "set_device"].contains(tool) || isNamed($0, deviceName ?? "") }
         if panes.isEmpty, tool != "add_device", tool != "close_tab" {
             return failure(deviceName.map { "The tab has no \($0)." } ?? "The tab has no devices.")
         }
         // A ref belongs to the device whose snapshot gave it.
         if arguments["ref"] != nil, panes.count > 1, !["add_device", "remove_device", "set_device"].contains(tool) {
-            return failure("A ref belongs to one device; name the device too.")
+            return failure("A ref belongs to one device; name the device too, as \"name / browser\" where the tab has it in more than one browser.")
         }
         switch tool {
         case "close_tab":
@@ -383,11 +383,17 @@ enum MCPTools {
             }
             return text("Added \(deviceName) in \(browser).\n" + (await loaded(facets, waitUntil: nil) { facets.panes.append(Pane(device: deviceName, browser: browser)) }))
         case "remove_device":
-            guard let deviceName, let index = facets.panes.firstIndex(where: { $0.device == deviceName }) else { return failure("The tab has no device by that name.") }
+            guard let deviceName, let index = facets.panes.firstIndex(where: { isNamed($0, deviceName) }) else { return failure("The tab has no device by that name.") }
+            if let ambiguity = ambiguity(of: deviceName, in: facets.panes) {
+                return failure(ambiguity)
+            }
             facets.panes.remove(at: index)
             return text("Removed \(deviceName).")
         case "set_device":
-            guard let deviceName, let index = facets.panes.firstIndex(where: { $0.device == deviceName }) else { return failure("The tab has no device by that name.") }
+            guard let deviceName, let index = facets.panes.firstIndex(where: { isNamed($0, deviceName) }) else { return failure("The tab has no device by that name.") }
+            if let ambiguity = ambiguity(of: deviceName, in: facets.panes) {
+                return failure(ambiguity)
+            }
             if arguments["reset"] as? Bool == true {
                 facets.panes[index].customScreen = nil
                 facets.panes[index].landscape = false
@@ -1107,6 +1113,19 @@ enum MCPTools {
             }
         }
         return text(parts.joined(separator: "\n\n"))
+    }
+
+    /// Whether an agent's name is this pane: its device's name, or "name / browser".
+    private static func isNamed(_ pane: Pane, _ name: String) -> Bool {
+        let parts = name.components(separatedBy: " / ")
+        return pane.device == parts[0] && (parts.count < 2 || pane.browser == parts[1])
+    }
+
+    /// A device name the tab has in more than one browser doesn't say which one to remove or change.
+    private static func ambiguity(of name: String, in panes: [Pane]) -> String? {
+        let browsers = Array(Set(panes.filter { isNamed($0, name) }.map(\.browser))).sorted()
+        guard browsers.count > 1 else { return nil }
+        return "The tab has \(name) in \(browsers.formatted(.list(type: .and))); name one as \"\(name) / \(browsers[0])\"."
     }
 
     private static func listTabs() -> String {
