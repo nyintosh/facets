@@ -17,6 +17,8 @@ final class Firefox {
         (app.flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] } as? String).map { String($0.prefix { $0 != "." }) }
     }
 
+    /// The Firefox Facets started, until it ends. Firefox may restart itself as it starts (after a crash, say), so the
+    /// Firefox really serving Facets is the one holding its profile (`profileHolder`).
     private var process: Process?
     private var socket: URLSessionWebSocketTask?
     /// A BiDi session is open; commands sent before then wait in `waiting`.
@@ -54,7 +56,7 @@ final class Firefox {
     /// Quits Firefox with Facets.
     func quit() {
         quitting = true
-        process?.terminate()
+        Self.stopProfileHolder(waiting: false)
     }
 
     /// Sends a BiDi command; `reply` gets its result, or nil when it failed. While Firefox starts, the command waits
@@ -102,8 +104,10 @@ final class Firefox {
             failAll()
             return
         }
-        let profile = URL.applicationSupportDirectory.appending(path: "Facets/Firefox")
+        let profile = Self.profile
         try? FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        // A Firefox left running by a Facets that crashed holds the profile, so a new one couldn't start with it.
+        Self.stopProfileHolder(waiting: true)
         let process = Process()
         process.executableURL = app.appending(path: "Contents/MacOS/firefox")
         // Port 0: Firefox picks a free port and names it in its output. A new instance, so the person's own Firefox,
@@ -111,6 +115,9 @@ final class Firefox {
         // first page is blank, as later ones are: Firefox's New Tab page runs no scripts from Facets, so a device given
         // it would never load.
         process.arguments = ["--headless", "--remote-debugging-port", "0", "--profile", profile.path, "--new-instance", "about:blank"]
+        // Firefox counts each time it's quit before it finishes starting as a crash, and after a few it restarts in
+        // safe mode, without the remote agent Facets drives it through.
+        process.environment = ProcessInfo.processInfo.environment.merging(["MOZ_DISABLE_AUTO_SAFE_MODE": "1"]) { $1 }
         let output = Pipe()
         process.standardError = output
         process.standardOutput = FileHandle.nullDevice
@@ -127,15 +134,63 @@ final class Firefox {
             let socketAddress = String(text[address.lowerBound..<line.upperBound])
             Task { @MainActor in self.connect(to: socketAddress) }
         }
-        process.terminationHandler = { _ in
-            Task { @MainActor in self.ended() }
-        }
+        // Its end isn't watched: a Firefox that restarts itself ends the process started here. A broken connection
+        // ends the session (`ended`), and a Firefox that never connects is given up after `startLimit`.
         do {
             try process.run()
             self.process = process
         } catch {
             failAll()
+            return
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.startLimit) { [weak self, weak process] in
+            guard let self, let process, self.process === process, !connected else { return }
+            ended()
+        }
+    }
+
+    private static let profile = URL.applicationSupportDirectory.appending(path: "Facets/Firefox")
+    /// How long Firefox may take to start before the panes say it couldn't.
+    private static let startLimit = 20.0
+
+    /// The Firefox holding Facets' profile, if one does: the one Facets started, the copy it restarted as, or one left
+    /// by a Facets that crashed. Firefox locks the profile's `.parentlock`, and the lock names its process.
+    private static func profileHolder() -> pid_t? {
+        let descriptor = Darwin.open(profile.appending(path: ".parentlock").path, O_RDONLY)
+        guard descriptor >= 0 else { return nil }
+        defer { Darwin.close(descriptor) }
+        var lock = flock()
+        lock.l_type = Int16(F_WRLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        guard fcntl(descriptor, F_GETLK, &lock) == 0, lock.l_type != Int16(F_UNLCK),
+              let app, let running = runningPath(of: lock.l_pid),
+              running == app.appending(path: "Contents/MacOS/firefox").resolvingSymlinksInPath().path else { return nil }
+        return lock.l_pid
+    }
+
+    /// Asks the Firefox holding the profile to quit; waiting, it's stopped outright if it hasn't gone after a second,
+    /// so the profile is free.
+    private static func stopProfileHolder(waiting: Bool) {
+        guard let pid = profileHolder() else { return }
+        kill(pid, SIGTERM)
+        guard waiting else { return }
+        for _ in 0..<leftOverChecks where kill(pid, 0) == 0 {
+            usleep(leftOverWait)
+        }
+        if kill(pid, 0) == 0 {
+            kill(pid, SIGKILL)
+            usleep(leftOverWait)
+        }
+    }
+
+    private static let leftOverChecks = 20
+    private static let leftOverWait: useconds_t = 50_000
+
+    private static func runningPath(of pid: pid_t) -> String? {
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return URL(fileURLWithPath: String(decoding: buffer.prefix(Int(length)), as: UTF8.self)).resolvingSymlinksInPath().path
     }
 
     private func connect(to address: String) {
@@ -146,10 +201,12 @@ final class Firefox {
         socket.resume()
         self.socket = socket
         receive()
-        post("session.new", ["capabilities": [String: Any]()]) { [weak self] result in
+        // A page's alert or confirm is dismissed and leaving a page is allowed, as in the other panes, since nobody
+        // sees the hidden Firefox's dialogs; a dialog left open would hold the page.
+        post("session.new", ["capabilities": ["alwaysMatch": ["unhandledPromptBehavior": ["default": "dismiss", "beforeUnload": "accept"]]]]) { [weak self] result in
             guard let self, result != nil else {
-                // No session: this Firefox is no use, and quitting it fails what waits for it (`ended`).
-                self?.process?.terminate()
+                // No session: this Firefox is no use.
+                self?.ended()
                 return
             }
             // Whole modules, so an event an older Firefox doesn't know can't refuse the lot.
@@ -178,9 +235,11 @@ final class Firefox {
 
     /// One message at a time, in order.
     private func receive() {
+        let socket = socket
         socket?.receive { [weak self] result in
             Task { @MainActor in
-                guard let self else { return }
+                // A connection already given up may still report.
+                guard let self, self.socket === socket else { return }
                 switch result {
                 case .success(.string(let text)):
                     self.handle(Data(text.utf8))
@@ -216,6 +275,8 @@ final class Firefox {
     private func ended() {
         socket?.cancel()
         socket = nil
+        // With its connection broken, the Firefox may still be running, holding the profile.
+        Self.stopProfileHolder(waiting: false)
         process = nil
         connected = false
         spareContexts = []
@@ -305,11 +366,15 @@ final class FirefoxPage {
     @ObservationIgnored private var wheelBusy = false
     @ObservationIgnored private var nextScroll: (point: CGPoint, delta: CGSize)?
     @ObservationIgnored private var preloadScripts: [String] = []
+    /// Counts the times the scripts were set; a script from an earlier time that arrives late is removed.
+    @ObservationIgnored private var scriptsSet = 0
     /// Set-up commands not yet answered; the site loads once there are none, so its first request already sees the
     /// device.
     @ObservationIgnored private var settingUp = 0
     @ObservationIgnored private var pendingURL: URL?
     @ObservationIgnored private var leftStartPage = false
+    /// Back or Forward was asked for and its page hasn't been reported.
+    @ObservationIgnored private var traversing = false
 
     init(paneID: Pane.ID, facets: Facets) {
         self.paneID = paneID
@@ -410,6 +475,8 @@ final class FirefoxPage {
             firefox.send("script.removePreloadScript", ["script": script])
         }
         preloadScripts = []
+        scriptsSet += 1
+        let time = scriptsSet
         let identity = Identity.of(device, pane.browser)
         let scripts: [[String: Any]] = [
             ["functionDeclaration": "() => { \(PaneScript.identity(platform: identity.platform, touchPoints: device.touch ? 5 : 0)) }"],
@@ -419,8 +486,11 @@ final class FirefoxPage {
         for var script in scripts {
             script["contexts"] = [context]
             setUp("script.addPreloadScript", script) { [weak self] result in
-                if let id = result?["script"] as? String {
-                    self?.preloadScripts.append(id)
+                guard let self, let id = result?["script"] as? String else { return }
+                if scriptsSet == time {
+                    preloadScripts.append(id)
+                } else {
+                    firefox.send("script.removePreloadScript", ["script": id])
                 }
             }
         }
@@ -468,6 +538,7 @@ final class FirefoxPage {
 
     private func traverse(_ delta: Int) {
         guard let context else { return }
+        traversing = true
         firefox.send("browsingContext.traverseHistory", ["context": context, "delta": delta])
     }
 
@@ -498,15 +569,15 @@ final class FirefoxPage {
         guard let context else { return }
         let contexts = [context]
         let place = conditions.region.place
-        firefox.send("emulation.setMediaFeaturesOverride", [
+        setUp("emulation.setMediaFeaturesOverride", [
             "features": conditions.appearance == .system ? NSNull() : ["prefers-color-scheme": conditions.appearance.rawValue.lowercased()],
             "contexts": contexts,
         ])
-        firefox.send("emulation.setNetworkConditions", ["networkConditions": conditions.network == .offline ? ["type": "offline"] : NSNull(), "contexts": contexts])
-        firefox.send("emulation.setLocaleOverride", ["locale": place.map { $0.locale as Any } ?? NSNull(), "contexts": contexts])
-        firefox.send("emulation.setTimezoneOverride", ["timezone": place.map { $0.timeZone as Any } ?? NSNull(), "contexts": contexts])
+        setUp("emulation.setNetworkConditions", ["networkConditions": conditions.network == .offline ? ["type": "offline"] : NSNull(), "contexts": contexts])
+        setUp("emulation.setLocaleOverride", ["locale": place.map { $0.locale as Any } ?? NSNull(), "contexts": contexts])
+        setUp("emulation.setTimezoneOverride", ["timezone": place.map { $0.timeZone as Any } ?? NSNull(), "contexts": contexts])
         let coordinates: Any = place.map { ["latitude": $0.latitude, "longitude": $0.longitude, "accuracy": Self.placeAccuracy] } ?? NSNull()
-        firefox.send("emulation.setGeolocationOverride", ["coordinates": coordinates, "contexts": contexts])
+        setUp("emulation.setGeolocationOverride", ["coordinates": coordinates, "contexts": contexts])
     }
 
     /// How near, in metres, a place from Conditions says the device is, as for Chromium devices.
@@ -515,7 +586,7 @@ final class FirefoxPage {
     /// Every request goes to the network, as with Disable Cache in the tools.
     func disableCache(_ disabled: Bool) {
         guard let context else { return }
-        firefox.send("network.setCacheBehavior", ["cacheBehavior": disabled ? "bypass" : "default", "contexts": [context]])
+        setUp("network.setCacheBehavior", ["cacheBehavior": disabled ? "bypass" : "default", "contexts": [context]])
     }
 
     func stopLoading() {
@@ -566,7 +637,7 @@ final class FirefoxPage {
     }
 
     /// Draws the page again while the pane is on screen, one screenshot at a time. BiDi gives no sign that a page
-    /// changed, only screenshots: while they differ the next is taken at once; while the page stays the same they come
+    /// changed, only screenshots: while they differ they come at most 30 a second; while the page stays the same they come
     /// less and less often, up to `slowestDelay`, until input or Firefox's news of the page (`redraw`) speeds them up.
     private func draw() {
         guard showing, !drawing, state == .open, context != nil else { return }
@@ -584,10 +655,9 @@ final class FirefoxPage {
             } else {
                 unchangedDelay = min(max(unchangedDelay * 2, Self.quickestDelay), Self.slowestDelay)
             }
-            guard unchangedDelay > 0 else { return draw() }
             let next = DispatchWorkItem { [weak self] in self?.draw() }
             nextDrawing = next
-            DispatchQueue.main.asyncAfter(deadline: .now() + unchangedDelay, execute: next)
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(unchangedDelay, Self.quickestDelay), execute: next)
         }
     }
 
@@ -657,7 +727,10 @@ final class FirefoxPage {
 
     /// Sends input from the pane without waiting; Firefox carries out each context's actions in the order sent.
     private func send(_ sources: [[String: Any]], done: (() -> Void)? = nil) {
-        guard let context else { return }
+        guard let context else {
+            done?()
+            return
+        }
         firefox.send("input.performActions", ["context": context, "actions": sources]) { [weak self] _ in
             self?.redraw()
             done?()
@@ -735,7 +808,7 @@ final class FirefoxPage {
         case "script.realmCreated":
             // A page Back or Forward brings back from Firefox's back-forward cache gets a new realm but no load
             // event; its document is complete already, where a page loading anew is still being read.
-            guard facets.loadProgress[paneID] != nil, params["sandbox"] == nil else { return }
+            guard traversing, params["sandbox"] == nil else { return }
             evaluate("document.readyState == 'complete' ? location.href : ''") { [weak self] href in
                 guard let self, let address = (href as? String).flatMap(URL.init(string:)), address.scheme != nil else { return }
                 facets.loadingChanged(paneID, progress: 1, loading: false)
@@ -770,6 +843,7 @@ final class FirefoxPage {
 
     /// The page has loaded: its address, title and icon, and whether it can go back or forward.
     private func pageLoaded(_ address: URL) {
+        traversing = false
         guard let facets else { return }
         facets.addressChanged(address, in: paneID)
         reportHistory()

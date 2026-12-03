@@ -14,11 +14,7 @@ struct FirefoxPane: View {
         Group {
             switch page?.state ?? .starting {
             case .starting:
-                ContentUnavailableView {
-                    Label("Opening Firefox", systemImage: "globe")
-                } description: {
-                    Text("\(pane.device) draws its page with the Firefox on this Mac.")
-                } actions: {
+                card("Opening Firefox", systemImage: "globe", description: "\(pane.device) draws its page with the Firefox on this Mac.") {
                     ProgressView()
                         .controlSize(.small)
                 }
@@ -27,19 +23,15 @@ struct FirefoxPane: View {
                     FirefoxPageView(page: page, picture: page.picture, screen: pane.screen, touch: pane.usesTouch)
                 }
             case .closed:
-                ContentUnavailableView {
-                    Label("Firefox Stopped", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text("\(pane.device)’s page closed when Firefox stopped.")
-                } actions: {
+                card("Firefox Stopped", systemImage: "exclamationmark.triangle", description: "The page on \(pane.device) closed when Firefox stopped.") {
                     Button("Open Again") { page?.reopen() }
                 }
             case .unavailable:
-                ContentUnavailableView {
-                    Label(Firefox.app == nil ? "Firefox Isn’t Installed" : "Firefox Couldn’t Start", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(Firefox.app == nil ? "Install Firefox to use \(pane.device) in Firefox." : "Firefox didn’t answer Facets.")
-                } actions: {
+                card(
+                    Firefox.app == nil ? "Firefox Isn’t Installed" : "Firefox Couldn’t Start",
+                    systemImage: "exclamationmark.triangle",
+                    description: Firefox.app == nil ? "Install Firefox to use \(pane.device) in Firefox." : "Firefox didn’t answer Facets."
+                ) {
                     if Firefox.app == nil {
                         Link("Get Firefox", destination: Self.download)
                     }
@@ -58,7 +50,12 @@ struct FirefoxPane: View {
         }
         .onDisappear {
             page?.close()
-            page = nil
+            // A new view of the same pane may have appeared first, with its own page.
+            guard let page, facets.firefoxPages[pane.id] === page else {
+                self.page = nil
+                return
+            }
+            self.page = nil
             facets.firefoxPages[pane.id] = nil
             facets.forgetTools(for: pane.id)
             facets.loadingChanged(pane.id, progress: 1, loading: false)
@@ -68,6 +65,26 @@ struct FirefoxPane: View {
         }
         .onChange(of: pane) { page?.update(pane: pane, url: url) }
         .onChange(of: url) { page?.update(pane: pane, url: url) }
+    }
+
+    /// What the pane shows instead of its page; a pane too short for all of it, beside bigger ones, leaves out the
+    /// description.
+    private func card<Actions: View>(_ title: String, systemImage: String, description: String, @ViewBuilder actions: () -> Actions) -> some View {
+        let actions = actions()
+        return ViewThatFits(in: .vertical) {
+            ContentUnavailableView {
+                Label(title, systemImage: systemImage)
+            } description: {
+                Text(description)
+            } actions: {
+                actions
+            }
+            ContentUnavailableView {
+                Label(title, systemImage: systemImage)
+            } actions: {
+                actions
+            }
+        }
     }
 }
 
@@ -105,8 +122,11 @@ final class FirefoxView: NSView {
     var screen: CGSize = .zero
     var touch = false
     private var occlusion: NSObjectProtocol?
+    private var resignedKey: NSObjectProtocol?
     /// Modifier keys held, as last sent to the page.
     private var held: NSEvent.ModifierFlags = []
+    /// Keys held, by key code, with the value each went down as, so each comes up as the same key.
+    private var pressed: [UInt16: String] = [:]
 
     init() {
         super.init(frame: .zero)
@@ -128,7 +148,32 @@ final class FirefoxView: NSView {
                 MainActor.assumeIsolated { self?.updateShowing() }
             }
         }
+        resignedKey.map(NotificationCenter.default.removeObserver)
+        resignedKey = window.map { window in
+            NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.releaseKeys() }
+            }
+        }
         updateShowing()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        releaseKeys()
+        return super.resignFirstResponder()
+    }
+
+    /// Keys held when the pane loses the keyboard never come up by themselves; they come up now.
+    private func releaseKeys() {
+        for value in pressed.values {
+            page?.key(value, down: false)
+        }
+        pressed = [:]
+        for (flag, name) in Self.modifiers where held.contains(flag) {
+            if let value = FirefoxPage.webDriverKeys[name] {
+                page?.key(value, down: false)
+            }
+        }
+        held = []
     }
 
     private func updateShowing() {
@@ -191,10 +236,16 @@ final class FirefoxView: NSView {
     override func keyDown(with event: NSEvent) {
         guard let value = Self.value(of: event) else { return }
         page?.key(value, down: true)
+        // AppKit sends no key up for a key pressed with ⌘, so a shortcut's key comes up at once.
+        if event.modifierFlags.contains(.command) {
+            page?.key(value, down: false)
+        } else {
+            pressed[event.keyCode] = value
+        }
     }
 
     override func keyUp(with event: NSEvent) {
-        guard let value = Self.value(of: event) else { return }
+        guard let value = pressed.removeValue(forKey: event.keyCode) else { return }
         page?.key(value, down: false)
     }
 
