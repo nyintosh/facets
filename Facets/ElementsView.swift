@@ -109,7 +109,7 @@ struct ElementsView: View {
             }
             .overlay {
                 if tree == nil {
-                    ContentUnavailableView("No Document", systemImage: "chevron.left.forwardslash.chevron.right", description: Text(facets.url == nil ? "Open a page to see its elements." : "Waiting for the page on \(pane.device)."))
+                    ContentUnavailableView("No Document", systemImage: "chevron.left.forwardslash.chevron.right", description: Text(facets.url == nil ? "Open a page to see its elements." : "Waiting for the page on \(facets.name(of: pane))."))
                 }
             }
             if let tree, let selection {

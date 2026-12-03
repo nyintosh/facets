@@ -238,7 +238,7 @@ struct ApplicationView: View {
     }
 
     private var empty: some View {
-        ContentUnavailableView("No \(title)", systemImage: "tray", description: Text(facets.url == nil ? "Open a page to see what it keeps." : "The page on \(pane.device) keeps nothing here."))
+        ContentUnavailableView("No \(title)", systemImage: "tray", description: Text(facets.url == nil ? "Open a page to see what it keeps." : "The page on \(facets.name(of: pane)) keeps nothing here."))
     }
 
     private var isStore: Bool {

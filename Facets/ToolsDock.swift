@@ -136,11 +136,11 @@ struct ToolsDock: View {
             case .audits:
                 AuditView(shown: shown, filter: filter)
             case .console:
-                ConsoleList(entries: rows(for: shown), devices: facets.panes.map(\.device)) { url, line, pane in
+                ConsoleList(entries: rows(for: shown), devices: facets.panes.map(facets.name)) { url, line, pane in
                     facets.revealSource(url, line: line, in: pane)
                 }
                 Divider()
-                ConsolePrompt(placeholder: shown.map { "Run JavaScript in \($0.device)" } ?? "Run JavaScript in every device") { code in
+                ConsolePrompt(placeholder: shown.map { "Run JavaScript in \(facets.name(of: $0))" } ?? "Run JavaScript in every device") { code in
                     for pane in facets.panes where shown == nil || pane.id == shown?.id {
                         facets.run(code, in: pane.id)
                     }
@@ -222,7 +222,7 @@ struct ToolsDock: View {
             Text("All Devices").tag(Pane.ID?.none)
             Divider()
             ForEach(facets.panes) { pane in
-                Text(pane.device).tag(Optional(pane.id))
+                Text(facets.name(of: pane)).tag(Optional(pane.id))
             }
         }
         .pickerStyle(.menu)
@@ -275,8 +275,9 @@ struct ToolsDock: View {
         ContentUnavailableView {
             Label("Not Available for Firefox", systemImage: "exclamationmark.triangle")
         } description: {
-            Text("Firefox doesn’t give Facets \(facets.toolsTab.rawValue) for \(pane.device). Console, Network, Performance and Audits work here.")
+            Text("Firefox doesn’t give Facets \(facets.toolsTab.rawValue) for \(facets.name(of: pane)). Console, Network, Performance and Audits work here.")
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func inspectorTitle(_ shown: Pane?) -> String {
@@ -349,7 +350,7 @@ struct ToolsDock: View {
             rows = (facets.consoles[shown.id] ?? []).map { ($0, nil, shown.id) }
         } else {
             rows = facets.panes
-                .flatMap { pane in (facets.consoles[pane.id] ?? []).map { ($0, Optional(pane.device), pane.id) } }
+                .flatMap { pane in (facets.consoles[pane.id] ?? []).map { ($0, Optional(facets.name(of: pane)), pane.id) } }
                 .sorted { $0.entry.time < $1.entry.time }
         }
         // What the person ran, and what it returned, show whatever the levels.

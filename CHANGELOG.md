@@ -5,6 +5,7 @@
 - **Edge, Brave and Opera are gone:** they draw with the same Chromium as Chrome. A device that used one switches to its platform's default browser.
 - **Back from the first page** goes back to no page, as Safari goes back to its start page, and Forward opens it again.
 - **A new tab starts in the address field,** ready to type, as a new window does.
+- **The developer tools name a device with its browser,** such as "Pixel 10 · Firefox", where a tab has the same device in two browsers.
 - **MCP names a device with its browser,** such as "Pixel 10 / Chrome", where a tab has the same device in two browsers.
 
 ## [1.1]

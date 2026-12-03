@@ -85,7 +85,7 @@ struct NetworkView: View {
                     if shown == nil {
                         TableColumn("Device", value: \.device) { row in
                             HStack(spacing: 4) {
-                                Text(row.pane.device)
+                                Text(facets.name(of: row.pane))
                                 if let askedBy = row.askedBy {
                                     Text("\(askedBy) of \(facets.panes.count)")
                                         .font(.system(size: 10, weight: .medium))
@@ -313,7 +313,7 @@ private struct NetworkDetail: View {
             ("Status Code", status),
             ("Type", [request.kind.rawValue, request.mimeType].filter { !$0.isEmpty }.joined(separator: ", ")),
             ("Size", NetworkView.size(request)),
-            ("Device", row.pane.device),
+            ("Device", facets.name(of: row.pane)),
         ]
         return ScrollView {
             VStack(alignment: .leading, spacing: 10) {

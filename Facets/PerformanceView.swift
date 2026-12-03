@@ -32,7 +32,7 @@ struct PerformanceView: View {
                         // As wide as the two buttons need; the names under them share the column.
                         .fixedSize()
                         ForEach(panes) { pane in
-                            Text(pane.device)
+                            Text(facets.name(of: pane))
                                 .font(.system(size: 11, weight: .semibold))
                                 .lineLimit(1)
                         }
@@ -79,7 +79,7 @@ struct PerformanceView: View {
                 ForEach(panes.filter { facets.recordedProfiles[$0.id]?.spans.isEmpty == false }) { pane in
                     if let profile = facets.recordedProfiles[pane.id] {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(pane.device): calls over time")
+                            Text("\(facets.name(of: pane)): calls over time")
                                 .font(.system(size: 11, weight: .semibold))
                             FlameChart(profile: profile) { entry in
                                 if !entry.url.isEmpty {
@@ -134,7 +134,7 @@ struct PerformanceView: View {
     private func timeline(_ timeline: PageTimeline, of pane: Pane) -> some View {
         let shown = PageTimeline.Work.allCases.filter { (timeline.time[$0] ?? 0) > 0 }
         return VStack(alignment: .leading, spacing: 4) {
-            Text("\(pane.device): \(PageTimings.text(timeline.total, .milliseconds)) of work")
+            Text("\(facets.name(of: pane)): \(PageTimings.text(timeline.total, .milliseconds)) of work")
                 .font(.system(size: 11, weight: .semibold))
             HStack(spacing: 1) {
                 ForEach(shown) { work in
@@ -178,7 +178,7 @@ struct PerformanceView: View {
     /// A device's recording: its script time, then each function with the time in its own code, most first.
     private func profile(_ profile: CPUProfile, of pane: Pane) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("\(pane.device): \(PageTimings.text(profile.total, .milliseconds)) of script")
+            Text("\(facets.name(of: pane)): \(PageTimings.text(profile.total, .milliseconds)) of script")
                 .font(.system(size: 11, weight: .semibold))
             if profile.entries.isEmpty {
                 Text("No script ran while recording.")

@@ -301,7 +301,7 @@ struct SourcesView: View {
         guard let asked = facets.revealedSource, asked.pane == pane.id else { return }
         facets.revealedSource = nil
         guard let script = facets.scripts[pane.id]?.last(where: { $0.url == asked.url }) else {
-            facets.notice = "That script isn’t loaded in \(pane.device) any more."
+            facets.notice = "That script isn’t loaded in \(facets.name(of: pane)) any more."
             return
         }
         opened.formUnion(Self.path(to: script.id, in: SourceNode.outline(facets.scripts[pane.id] ?? [])) ?? [])
@@ -527,7 +527,7 @@ struct SourcesView: View {
     private func stopped(_ pause: Pause, frame: Pause.Frame?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(pane.device) stopped\(Self.reason(pause.cause(chromium: facets.chromiumViews[pane.id] != nil)))")
+                Text("\(facets.name(of: pane)) stopped\(Self.reason(pause.cause(chromium: facets.chromiumViews[pane.id] != nil)))")
                     .font(.system(size: 11, weight: .semibold))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Call Stack")

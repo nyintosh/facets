@@ -105,13 +105,13 @@ struct AuditView: View {
                     Spacer(minLength: 8)
                     // Every device shown, the ones that break the rule with their count, the others faint.
                     ForEach(panes) { pane in
-                        Text(counts[pane.id].map { "\(pane.device) \($0)" } ?? pane.device)
+                        Text(counts[pane.id].map { "\(facets.name(of: pane)) \($0)" } ?? facets.name(of: pane))
                             .font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(Capsule().fill(.quaternary))
                             .opacity(counts[pane.id] == nil ? 0.35 : 1)
-                            .help(counts[pane.id].map { "\($0) on \(pane.device)" } ?? "\(pane.device) doesn’t break this rule")
+                            .help(counts[pane.id].map { "\($0) on \(facets.name(of: pane))" } ?? "\(facets.name(of: pane)) doesn’t break this rule")
                     }
                 }
                 .contentShape(.rect)

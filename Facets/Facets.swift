@@ -76,6 +76,12 @@ final class Facets: Identifiable {
         }
     }
     var panes: [Pane] { didSet { save() } }
+
+    /// A pane's name in the developer tools: its device, with its browser when the tab has that device in another
+    /// browser too ("Pixel 10 · Firefox").
+    func name(of pane: Pane) -> String {
+        panes.contains { $0.device == pane.device && $0.browser != pane.browser } ? "\(pane.device) · \(pane.browser)" : pane.device
+    }
     var zoomToFit: Bool { didSet { save() } }
     /// Scrolling one pane scrolls the others to the same point of the page.
     var syncScrolling: Bool { didSet { save() } }
