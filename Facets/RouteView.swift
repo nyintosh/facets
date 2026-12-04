@@ -145,11 +145,13 @@ struct RouteView: View {
         }
     }
 
-    /// What's typed in a field; typing forgets the place it named and asks for suggestions.
+    /// What's typed in a field; typing forgets the place it named and asks for suggestions. A field also sets its
+    /// text when it loses focus, unchanged, which keeps the place.
     private func text(for which: End) -> Binding<String> {
         Binding {
             which == .start ? startText : endText
         } set: { value in
+            guard value != (which == .start ? startText : endText) else { return }
             if which == .start {
                 startText = value
                 start = nil
