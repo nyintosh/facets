@@ -1,150 +1,378 @@
 import MapKit
 import SwiftUI
 
-/// The Simulate Route window: every device of the tab in front moves from one place to another along the way Apple
-/// Maps finds, reporting a position a second with its heading and speed, as a phone's GPS does on the move.
+/// The Simulate Route window, laid out as Maps' directions: where the devices start and end, searched with
+/// suggestions or clicked on the map, how they travel, and the way Apple Maps finds. Start moves every device of the
+/// tab in front along it, reporting a position a second with its heading and speed, as a phone's GPS does.
 struct RouteView: View {
     static let windowID = "route"
 
+    enum End {
+        case start
+        case end
+    }
+
+    /// The two places and the travel a found way was found for.
+    private struct Ends: Equatable {
+        let start: MKMapItem?
+        let end: MKMapItem?
+        let travel: Route.Travel
+    }
+
     @Environment(Facets.self) private var facets
-    @State private var from = ""
-    @State private var to = ""
+    @State private var startText = ""
+    @State private var endText = ""
+    @State private var start: MKMapItem?
+    @State private var end: MKMapItem?
     @State private var travel = Route.Travel.walking
-    @State private var camera = MapCameraPosition.automatic
+    @State private var found: Route?
+    @State private var foundFor: Ends?
     @State private var finding = false
     @State private var problem: String?
+    /// The field the suggestions are for, while its text is being typed.
+    @State private var searching: End?
+    @State private var suggestions = PlaceSuggestions()
+    @FocusState private var editing: End?
+    @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
+    @State private var visible: MKCoordinateRegion?
+
+    private var ends: Ends {
+        Ends(start: start, end: end, travel: travel)
+    }
 
     var body: some View {
-        @Bindable var facets = facets
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                TextField("From", text: $from, prompt: Text("Start"))
-                    .onSubmit(find)
-                Image(systemName: "arrow.right")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField("To", text: $to, prompt: Text("End"))
-                    .onSubmit(find)
-                Picker("Travel", selection: $travel) {
-                    ForEach(Route.Travel.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
+        } detail: {
+            map
+        }
+        .onAppear {
+            // The route the devices are on, if any, shows as it was found.
+            guard let route = facets.simulatedRoute, let first = route.points.first, let last = route.points.last else { return }
+            start = Self.item(at: first, named: route.from)
+            end = Self.item(at: last, named: route.to)
+            startText = route.from
+            endText = route.to
+            travel = route.travel
+            found = route
+            foundFor = ends
+            fit()
+        }
+        .task(id: ends) {
+            await find()
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                VStack(spacing: 6) {
+                    field(.start)
+                    field(.end)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("How the device travels")
-            }
-            .textFieldStyle(.roundedBorder)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Divider()
-            Map(position: $camera) {
-                if let route = facets.simulatedRoute, let start = route.points.first, let end = route.points.last {
-                    MapPolyline(coordinates: route.points)
-                        .stroke(.tint, lineWidth: 5)
-                    Marker(route.from, coordinate: start)
-                        .tint(.green)
-                    Marker(route.to, systemImage: "flag.checkered", coordinate: end)
-                        .tint(.red)
-                    if let position = facets.emulatedLocation {
-                        Annotation(route.travel.rawValue, coordinate: CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude), anchor: .center) {
-                            Circle()
-                                .fill(.blue)
-                                .stroke(.white, lineWidth: 3)
-                                .frame(width: 18, height: 18)
-                                .shadow(radius: 2)
-                        }
-                        .annotationTitles(.hidden)
-                    }
-                }
-            }
-            .overlay {
-                if facets.simulatedRoute == nil, !finding {
-                    ContentUnavailableView("No Route", systemImage: "point.topright.arrow.triangle.backward.to.point.bottomleft.scurvepath", description: Text("Enter where the devices start and end, then press Return."))
-                        .background(.background)
-                }
-            }
-            Divider()
-            HStack(spacing: 10) {
-                Button(facets.routePlaying ? "Pause" : "Play", systemImage: facets.routePlaying ? "pause.fill" : "play.fill") {
-                    facets.routePlaying ? facets.pauseRoute() : facets.playRoute()
+                Button("Swap Start and End", systemImage: "arrow.up.arrow.down") {
+                    swap(&start, &end)
+                    swap(&startText, &endText)
                 }
                 .labelStyle(.iconTarget(22))
-                .contentTransition(.symbolEffect(.replace))
-                .help(facets.routePlaying ? "Pause" : "Play")
-                .disabled(facets.simulatedRoute == nil)
-                Button("Stop", systemImage: "stop.fill", action: facets.stopRoute)
-                    .labelStyle(.iconTarget(22))
-                    .help("Stop, and give the devices back their location")
-                    .disabled(facets.simulatedRoute == nil)
-                if finding {
+                .buttonStyle(.borderless)
+                .help("Swap Start and End")
+                .disabled(start == nil && end == nil)
+            }
+            Picker("Travel", selection: $travel) {
+                ForEach(Route.Travel.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Divider()
+            if let searching, !suggestions.results.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(suggestions.results, id: \.self) { suggestion in
+                            Button {
+                                choose(suggestion, for: searching)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(suggestion.title)
+                                        .lineLimit(1)
+                                    if !suggestion.subtitle.isEmpty {
+                                        Text(suggestion.subtitle)
+                                            .font(.callout)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                        }
+                    }
+                }
+            } else if finding {
+                HStack(spacing: 6) {
                     ProgressView()
                         .controlSize(.small)
                     Text("Finding the way…")
                         .foregroundStyle(.secondary)
-                } else if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.secondary)
-                } else if let route = facets.simulatedRoute {
-                    Text(progress(of: route))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
                 }
-                Spacer()
-                Picker("Speed", selection: $facets.routeRate) {
+            } else if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.secondary)
+            } else if let found {
+                summary(of: found)
+            } else {
+                Text("Search for where the devices start and end, or click the map for each.")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+    }
+
+    private func field(_ which: End) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: which == .start ? "circle.circle.fill" : "mappin.circle.fill")
+                .foregroundStyle(which == .start ? .green : .red)
+                .accessibilityHidden(true)
+            TextField(which == .start ? "Start" : "End", text: text(for: which), prompt: Text(which == .start ? "Start" : "End"))
+                .textFieldStyle(.roundedBorder)
+                .focused($editing, equals: which)
+                .onSubmit { submit(which) }
+        }
+    }
+
+    /// What's typed in a field; typing forgets the place it named and asks for suggestions.
+    private func text(for which: End) -> Binding<String> {
+        Binding {
+            which == .start ? startText : endText
+        } set: { value in
+            if which == .start {
+                startText = value
+                start = nil
+            } else {
+                endText = value
+                end = nil
+            }
+            searching = which
+            suggestions.search(value, near: visible)
+        }
+    }
+
+    @ViewBuilder private func summary(of route: Route) -> some View {
+        let simulating = facets.simulatedRoute?.id == route.id
+        let arrived = simulating && facets.routeElapsed >= route.duration
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(Route.time(route.duration)), \(Route.distance(route.length))")
+                    .font(.title3.weight(.semibold))
+                Text("\(route.travel.rawValue) from \(route.from) to \(route.to)")
+                    .foregroundStyle(.secondary)
+            }
+            if simulating {
+                ProgressView(value: min(facets.routeElapsed, route.duration), total: route.duration)
+                Text(arrived ? "Arrived" : "\(Route.distance(facets.routeElapsed * route.speed)) of \(Route.distance(route.length)), \(Route.time((route.duration - facets.routeElapsed) / facets.routeRate)) left")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            HStack(spacing: 8) {
+                if !simulating {
+                    Button("Start", systemImage: "play.fill") { facets.simulate(route) }
+                        .buttonStyle(.borderedProminent)
+                } else if facets.routePlaying {
+                    Button("Pause", systemImage: "pause.fill", action: facets.pauseRoute)
+                } else {
+                    Button(arrived ? "Start Again" : "Resume", systemImage: "play.fill", action: facets.playRoute)
+                        .buttonStyle(.borderedProminent)
+                }
+                if simulating {
+                    Button("Stop", systemImage: "stop.fill", action: facets.stopRoute)
+                        .help("Stop, and give the devices back their location")
+                }
+                Spacer(minLength: 0)
+                Picker("Speed", selection: Bindable(facets).routeRate) {
                     ForEach(Facets.routeRates, id: \.self) { Text("\($0.formatted())×").tag($0) }
                 }
+                .labelsHidden()
                 .fixedSize()
                 .help("How many times faster than real time")
             }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-        }
-        .onAppear {
-            if let route = facets.simulatedRoute {
-                from = route.from
-                to = route.to
-                travel = route.travel
-            }
-        }
-        .onChange(of: travel) {
-            if travel != facets.simulatedRoute?.travel { find() }
-        }
-        .onChange(of: facets.simulatedRoute?.id, initial: true) {
-            guard let route = facets.simulatedRoute else { return }
-            let bounds = MKPolyline(coordinates: route.points, count: route.points.count).boundingMapRect
-            camera = .rect(bounds.insetBy(dx: -bounds.width * 0.15 - 500, dy: -bounds.height * 0.15 - 500))
+            .controlSize(.large)
+            Text("Each device's page is told where it is every second, with its heading and speed.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 
-    /// Finds the way once both places are given, and starts the devices along it.
-    private func find() {
-        guard !from.isEmpty, !to.isEmpty else { return }
-        finding = true
-        problem = nil
+    private var map: some View {
+        MapReader { proxy in
+            Map(position: $camera) {
+                if let found {
+                    MapPolyline(coordinates: found.points)
+                        .stroke(.tint, lineWidth: 6)
+                }
+                if let start {
+                    Marker(start.name ?? "Start", systemImage: "circle.circle.fill", coordinate: start.location.coordinate)
+                        .tint(.green)
+                }
+                if let end {
+                    Marker(end.name ?? "End", systemImage: "flag.checkered", coordinate: end.location.coordinate)
+                        .tint(.red)
+                }
+                if facets.simulatedRoute != nil, let position = facets.emulatedLocation {
+                    Annotation("Devices", coordinate: CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude), anchor: .center) {
+                        Circle()
+                            .fill(.blue)
+                            .stroke(.white, lineWidth: 3)
+                            .frame(width: 18, height: 18)
+                            .shadow(radius: 2)
+                    }
+                    .annotationTitles(.hidden)
+                }
+            }
+            .onMapCameraChange { visible = $0.region }
+            .onTapGesture { point in
+                guard let coordinate = proxy.convert(point, from: .local) else { return }
+                drop(at: coordinate)
+            }
+        }
+    }
+
+    /// Fills the field being edited, else the first empty one (the end once both are set), with the place clicked.
+    private func drop(at coordinate: CLLocationCoordinate2D) {
+        let which = editing ?? (start == nil ? .start : .end)
+        let named = Self.item(at: coordinate, named: Route.coordinates(coordinate))
+        set(named, for: which, fitting: false)
+        Task {
+            let item = await Route.place(at: coordinate)
+            // Only if the field still holds the place clicked.
+            if (which == .start ? start : end) === named {
+                set(item, for: which, fitting: false)
+            }
+        }
+    }
+
+    private func choose(_ suggestion: MKLocalSearchCompletion, for which: End) {
+        searching = nil
         Task {
             do {
-                facets.simulate(try await Route.find(from: from, to: to, travel: travel))
+                set(try await Route.place(suggestion), for: which, fitting: true)
             } catch {
                 problem = error.localizedDescription
             }
-            finding = false
         }
     }
 
-    private func progress(of route: Route) -> String {
-        let travelled = min(facets.routeElapsed * route.speed, route.length)
-        let distance = { (metres: Double) in Measurement(value: metres, unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road)) }
-        let left = Duration.seconds((route.duration - facets.routeElapsed) / facets.routeRate)
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
-        if facets.routeElapsed >= route.duration {
-            return "Arrived, \(distance(route.length))"
+    /// Return takes the first suggestion, or searches for the text as it is.
+    private func submit(_ which: End) {
+        if searching == which, let first = suggestions.results.first {
+            return choose(first, for: which)
         }
-        return "\(distance(travelled)) of \(distance(route.length)), \(left) left"
+        let text = which == .start ? startText : endText
+        guard !text.isEmpty else { return }
+        searching = nil
+        Task {
+            do {
+                set(try await Route.place(text, near: visible), for: which, fitting: true)
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    private func set(_ item: MKMapItem, for which: End, fitting: Bool) {
+        problem = nil
+        searching = nil
+        if which == .start {
+            start = item
+            startText = item.name ?? ""
+            if end == nil { editing = .end }
+        } else {
+            end = item
+            endText = item.name ?? ""
+        }
+        if fitting { fit() }
+    }
+
+    /// Finds the way once both ends are set, unless it's the way already found.
+    private func find() async {
+        guard ends != foundFor else { return }
+        found = nil
+        foundFor = nil
+        finding = false
+        guard let start, let end else { return }
+        finding = true
+        problem = nil
+        do {
+            let route = try await Route.find(from: start, to: end, travel: travel)
+            guard !Task.isCancelled else { return }
+            found = route
+            foundFor = ends
+            fit()
+        } catch {
+            guard !Task.isCancelled else { return }
+            problem = error.localizedDescription
+        }
+        finding = false
+    }
+
+    /// Shows the way, or the places set, with room around them.
+    private func fit() {
+        let coordinates = found?.points ?? [start, end].compactMap { $0?.location.coordinate }
+        guard !coordinates.isEmpty else { return }
+        let bounds = MKPolyline(coordinates: coordinates, count: coordinates.count).boundingMapRect
+        let margin = max(bounds.width, bounds.height) * 0.2 + 1_000
+        withAnimation {
+            camera = .rect(bounds.insetBy(dx: -margin, dy: -margin))
+        }
+    }
+
+    private static func item(at coordinate: CLLocationCoordinate2D, named name: String) -> MKMapItem {
+        let item = MKMapItem(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), address: nil)
+        item.name = name
+        return item
     }
 }
 
-/// View › Simulate Route…, and the item under Conditions.
+/// Places suggested while a place is typed, as Maps suggests them, nearest the part of the map shown first.
+@Observable
+final class PlaceSuggestions: NSObject {
+    var results: [MKLocalSearchCompletion] = []
+    @ObservationIgnored private let completer = MKLocalSearchCompleter()
+
+    override init() {
+        super.init()
+        completer.delegate = self
+        completer.resultTypes = [.address, .pointOfInterest]
+    }
+
+    func search(_ text: String, near region: MKCoordinateRegion?) {
+        if let region {
+            completer.region = region
+        }
+        if text.trimmingCharacters(in: .whitespaces).isEmpty {
+            completer.cancel()
+            results = []
+        } else {
+            completer.queryFragment = text
+        }
+    }
+}
+
+extension PlaceSuggestions: @preconcurrency MKLocalSearchCompleterDelegate {
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        results = completer.results
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        results = []
+    }
+}
+
+/// View › Conditions › Simulate Route…, and the same item in the toolbar's Conditions menu.
 struct RouteCommand: View {
     @Environment(\.openWindow) private var openWindow
 
@@ -154,14 +382,6 @@ struct RouteCommand: View {
 }
 
 extension Route.Travel {
-    var symbol: String {
-        switch self {
-        case .walking: "figure.walk"
-        case .cycling: "bicycle"
-        case .driving: "car.fill"
-        }
-    }
-
     var transportType: MKDirectionsTransportType {
         switch self {
         case .walking: .walking
@@ -172,30 +392,21 @@ extension Route.Travel {
 }
 
 extension Route {
-    /// Finds the way between two places by Apple Maps' directions, at the pace Apple Maps expects. A place is a name
-    /// or an address, searched for as in Maps, or "latitude, longitude".
-    static func find(from: String, to: String, travel: Travel) async throws -> Route {
-        let start = try await place(from)
-        let end = try await place(to)
+    /// Finds the way between two places by Apple Maps' directions, at the pace Apple Maps expects.
+    static func find(from start: MKMapItem, to end: MKMapItem, travel: Travel) async throws -> Route {
         let request = MKDirections.Request()
         request.source = start
         request.destination = end
         request.transportType = travel.transportType
-        let response: MKDirections.Response
-        do {
-            response = try await MKDirections(request: request).calculate()
-        } catch {
-            throw Problem(errorDescription: "Apple Maps found no \(travel.rawValue.lowercased()) way between these places.")
-        }
-        guard let way = response.routes.first, way.expectedTravelTime > 0 else {
-            throw Problem(errorDescription: "Apple Maps found no \(travel.rawValue.lowercased()) way between these places.")
-        }
+        let noWay = Problem(errorDescription: "Apple Maps found no \(travel.rawValue.lowercased()) way between these places.")
+        guard let way = try? await MKDirections(request: request).calculate().routes.first, way.expectedTravelTime > 0 else { throw noWay }
         var points = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: way.polyline.pointCount)
         way.polyline.getCoordinates(&points, range: NSRange(location: 0, length: way.polyline.pointCount))
-        return Route(from: start.name ?? from, to: end.name ?? to, travel: travel, points: points, speed: way.distance / way.expectedTravelTime)
+        return Route(from: start.name ?? "Start", to: end.name ?? "End", travel: travel, points: points, speed: way.distance / way.expectedTravelTime)
     }
 
-    private static func place(_ text: String) async throws -> MKMapItem {
+    /// A place by its name or address, searched for as in Maps (nearest `region` first), or "latitude, longitude".
+    static func place(_ text: String, near region: MKCoordinateRegion? = nil) async throws -> MKMapItem {
         let numbers = text.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         if numbers.count == 2, CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: numbers[0], longitude: numbers[1])) {
             let item = MKMapItem(location: CLLocation(latitude: numbers[0], longitude: numbers[1]), address: nil)
@@ -204,10 +415,42 @@ extension Route {
         }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text
+        if let region {
+            request.region = region
+        }
         guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else {
             throw Problem(errorDescription: "Apple Maps found no place named “\(text)”.")
         }
         return item
+    }
+
+    /// The place a suggestion names.
+    static func place(_ suggestion: MKLocalSearchCompletion) async throws -> MKMapItem {
+        guard let item = try? await MKLocalSearch(request: MKLocalSearch.Request(completion: suggestion)).start().mapItems.first else {
+            throw Problem(errorDescription: "Apple Maps found no place named “\(suggestion.title)”.")
+        }
+        return item
+    }
+
+    /// The point clicked on the map, named by what's there when Apple Maps knows, else by its coordinates.
+    static func place(at coordinate: CLLocationCoordinate2D) async -> MKMapItem {
+        let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let known = try? await MKReverseGeocodingRequest(location: location)?.mapItems.first
+        let item = MKMapItem(location: location, address: known?.address)
+        item.name = known?.name ?? coordinates(coordinate)
+        return item
+    }
+
+    static func coordinates(_ coordinate: CLLocationCoordinate2D) -> String {
+        "\(coordinate.latitude.formatted(.number.precision(.fractionLength(5)))), \(coordinate.longitude.formatted(.number.precision(.fractionLength(5))))"
+    }
+
+    static func distance(_ metres: Double) -> String {
+        Measurement(value: metres, unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road))
+    }
+
+    static func time(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
     }
 
     struct Problem: LocalizedError {

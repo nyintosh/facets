@@ -575,11 +575,9 @@ enum MCPTools {
                 facets.routeRate = rate
             }
             do {
-                let route = try await Route.find(from: from, to: to, travel: travel)
+                let route = try await Route.find(from: Route.place(from), to: Route.place(to), travel: travel)
                 facets.simulate(route)
-                let length = Measurement(value: route.length, unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road))
-                let time = Duration.seconds(route.duration / facets.routeRate).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
-                return text("\(travel.rawValue) from \(route.from) to \(route.to): \(length) at \(route.speed.formatted(.number.precision(.fractionLength(1)))) m/s, \(time) at \(facets.routeRate.formatted())×.")
+                return text("\(travel.rawValue) from \(route.from) to \(route.to): \(Route.distance(route.length)) at \(route.speed.formatted(.number.precision(.fractionLength(1)))) m/s, \(Route.time(route.duration / facets.routeRate)) at \(facets.routeRate.formatted())×.")
             } catch {
                 return failure(error.localizedDescription)
             }
