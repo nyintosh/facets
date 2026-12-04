@@ -26,11 +26,11 @@ struct CaptureMenuItems: View {
     let panes: [Pane]
 
     var body: some View {
-        Button("Copy Screenshot") { facets.screenshot(panes, fullPage: false, save: false) }
-        Button("Copy Full Page") { facets.screenshot(panes, fullPage: true, save: false) }
+        Button("Copy Screenshot", systemImage: "doc.on.doc") { facets.screenshot(panes, fullPage: false, save: false) }
+        Button("Copy Full Page", systemImage: "doc.on.doc") { facets.screenshot(panes, fullPage: true, save: false) }
         Divider()
-        Button("Save Screenshot") { facets.screenshot(panes, fullPage: false, save: true) }
-        Button("Save Full Page") { facets.screenshot(panes, fullPage: true, save: true) }
+        Button("Save Screenshot", systemImage: "square.and.arrow.down") { facets.screenshot(panes, fullPage: false, save: true) }
+        Button("Save Full Page", systemImage: "square.and.arrow.down") { facets.screenshot(panes, fullPage: true, save: true) }
     }
 }
 

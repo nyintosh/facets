@@ -589,7 +589,7 @@ struct RouteCommand: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Simulate Route…") { openWindow(id: RouteView.windowID) }
+        Button("Simulate Route…", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { openWindow(id: RouteView.windowID) }
     }
 }
 

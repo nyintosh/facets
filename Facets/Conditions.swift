@@ -9,6 +9,14 @@ struct Conditions: Equatable {
         case dark = "Dark"
 
         var id: Self { self }
+
+        var symbol: String {
+            switch self {
+            case .system: "circle.lefthalf.filled"
+            case .light: "sun.max"
+            case .dark: "moon"
+            }
+        }
     }
 
     enum Network: String, CaseIterable, Identifiable {
@@ -19,6 +27,17 @@ struct Conditions: Equatable {
         case offline = "Offline"
 
         var id: Self { self }
+
+        /// A gauge that drops with the speed.
+        var symbol: String {
+            switch self {
+            case .full: "gauge.with.dots.needle.100percent"
+            case .fast4G: "gauge.with.dots.needle.67percent"
+            case .slow4G: "gauge.with.dots.needle.33percent"
+            case .threeG: "gauge.with.dots.needle.0percent"
+            case .offline: "wifi.slash"
+            }
+        }
 
         /// Bytes a second down and up, and the delay added to each request in milliseconds, as Chrome's presets
         /// have them; nil for a network left alone.
@@ -74,6 +93,16 @@ struct Conditions: Equatable {
 
         var id: Self { self }
 
+        /// A gauge that drops with the speed, as the network's.
+        var symbol: String {
+            switch self {
+            case .full: "gauge.with.dots.needle.100percent"
+            case .four: "gauge.with.dots.needle.67percent"
+            case .six: "gauge.with.dots.needle.33percent"
+            case .twenty: "gauge.with.dots.needle.0percent"
+            }
+        }
+
         var rate: Int {
             switch self {
             case .full: 1
@@ -101,23 +130,29 @@ struct ConditionsMenuItems: View {
 
     var body: some View {
         Picker("Appearance", selection: $facets.conditions.appearance) {
-            ForEach(Conditions.Appearance.allCases) { Text($0.rawValue).tag($0) }
+            ForEach(Conditions.Appearance.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
         }
         .pickerStyle(.inline)
-        Toggle("Reduce Motion", isOn: $facets.conditions.reducedMotion)
+        Toggle(isOn: $facets.conditions.reducedMotion) {
+            Label("Reduce Motion", systemImage: "figure.walk.motion")
+        }
         Picker("Network", selection: $facets.conditions.network) {
-            ForEach(Conditions.Network.allCases) { Text($0.rawValue).tag($0) }
+            ForEach(Conditions.Network.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
         }
         .pickerStyle(.inline)
-        Picker("Language, Time Zone and Location", selection: $facets.conditions.region) {
+        Picker(selection: $facets.conditions.region) {
             ForEach(Conditions.Region.allCases) { Text($0.rawValue).tag($0) }
+        } label: {
+            Label("Language, Time Zone and Location", systemImage: "globe")
         }
         RouteCommand()
-        Picker("CPU", selection: $facets.conditions.cpu) {
-            ForEach(Conditions.CPU.allCases) { Text($0.rawValue).tag($0) }
+        Picker(selection: $facets.conditions.cpu) {
+            ForEach(Conditions.CPU.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+        } label: {
+            Label("CPU", systemImage: "cpu")
         }
         Divider()
-        Button("Reset Conditions") { facets.conditions = Conditions() }
+        Button("Reset Conditions", systemImage: "arrow.counterclockwise") { facets.conditions = Conditions() }
             .disabled(facets.conditions.isDefault)
     }
 }

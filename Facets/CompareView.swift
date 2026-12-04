@@ -200,7 +200,7 @@ struct CompareCommand: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Compare Devices…") { openWindow(id: CompareView.windowID) }
+        Button("Compare Devices…", systemImage: "square.split.2x1") { openWindow(id: CompareView.windowID) }
             .keyboardShortcut("k", modifiers: [.command, .option])
     }
 }

@@ -187,9 +187,10 @@ struct ContentView: View {
                 Menu {
                     ConditionsMenuItems(facets: facets)
                 } label: {
-                    // Filled while any condition is on.
-                    Label("Conditions", systemImage: facets.conditions.isDefault ? "circle.lefthalf.filled" : "circle.lefthalf.filled.inverse")
-                        .foregroundStyle(facets.conditions.isDefault ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                    // In the accent colour while any condition or a route is on.
+                    let changed = !facets.conditions.isDefault || facets.simulatedRoute != nil
+                    Label("Conditions", systemImage: "switch.2")
+                        .foregroundStyle(changed ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                 }
                 .menuIndicator(.hidden)
                 .help("Conditions")
