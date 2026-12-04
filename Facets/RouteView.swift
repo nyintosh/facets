@@ -33,7 +33,9 @@ struct RouteView: View {
     @State private var searching: End?
     @State private var suggestions = PlaceSuggestions()
     @FocusState private var editing: End?
-    @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
+    @State private var camera: MapCameraPosition
+    /// How far the side panel reaches over the map, so the map frames the way in the part it doesn't cover.
+    @State private var sidebarWidth = 0.0
     @State private var visible: MKCoordinateRegion?
     /// Which way the map faces, so the devices' heading points the right way on it.
     @State private var cameraHeading = 0.0
@@ -41,6 +43,12 @@ struct RouteView: View {
 
     private final class Pointer {
         var point: CGPoint?
+    }
+
+    init() {
+        // A map set to follow your location keeps doing so over a camera set as the window appears, so a window opened
+        // on a route starts framing it, and one without starts at your location, as Maps does.
+        _camera = State(initialValue: Tabs.shared.front?.simulatedRoute == nil ? .userLocation(fallback: .automatic) : .automatic)
     }
 
     private var ends: Ends {
@@ -51,6 +59,7 @@ struct RouteView: View {
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
+                .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxX } action: { sidebarWidth = $0 }
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             map
@@ -68,7 +77,6 @@ struct RouteView: View {
             travel = route.travel
             found = route
             foundFor = ends
-            fit()
         }
         .task(id: ends) {
             await find()
@@ -282,7 +290,10 @@ struct RouteView: View {
                         MapPolyline(coordinates: found.points)
                             .stroke(.blue, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
                         if facets.simulatedRoute?.id == found.id, facets.routeElapsed > 0 {
-                            MapPolyline(coordinates: found.travelled(after: facets.routeElapsed))
+                            let travelled = found.travelled(after: facets.routeElapsed)
+                            MapPolyline(coordinates: travelled)
+                                .stroke(Self.travelledEdge, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                            MapPolyline(coordinates: travelled)
                                 .stroke(.gray, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
                         }
                         let middle = found.position(after: found.duration / 2)
@@ -337,6 +348,7 @@ struct RouteView: View {
                     Button("Start Here") { dropAtPointer(for: .start, proxy) }
                     Button("End Here") { dropAtPointer(for: .end, proxy) }
                 }
+                .safeAreaPadding(.leading, sidebarWidth)
             }
             .ignoresSafeArea()
             if start == nil || end == nil {
@@ -351,8 +363,9 @@ struct RouteView: View {
         }
     }
 
-    /// The darker edge of the route's line.
+    /// The darker edges of the route's line, ahead and travelled.
     private static let routeEdge = Color.blue.mix(with: .black, by: 0.3)
+    private static let travelledEdge = Color.gray.mix(with: .black, by: 0.3)
 
     private func dropAtPointer(for which: End, _ proxy: MapProxy) {
         guard let point = pointer.point, let coordinate = proxy.convert(point, from: .local) else { return }
@@ -428,7 +441,6 @@ struct RouteView: View {
             guard !Task.isCancelled else { return }
             found = route
             foundFor = ends
-            fit()
         } catch {
             guard !Task.isCancelled else { return }
             problem = error.localizedDescription
@@ -658,7 +670,8 @@ extension Route {
     }
 
     static func time(_ seconds: Double) -> String {
-        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        // In whole minutes, rounded up, as Maps gives a route's time.
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated, fractionalPart: .hide(rounded: .up)))
     }
 
     struct Problem: LocalizedError {
