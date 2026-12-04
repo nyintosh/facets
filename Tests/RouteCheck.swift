@@ -41,6 +41,11 @@ struct RouteCheck {
         let single = Route(from: "A", to: "A", travel: .walking, points: [points[1]], speed: 1)
         check(single.position(after: 10) == Position(latitude: 0.009, longitude: 0, accuracy: Route.accuracy), "a one-point route stands at its point")
 
+        let passed = route.travelled(after: route.distances[1] / 10 + 1)
+        check(passed.count == 3 && passed[0].latitude == 0 && passed[1].latitude == 0.009, "the travelled way holds the points passed")
+        check(passed[2].latitude == turn.latitude && passed[2].longitude == turn.longitude, "the travelled way ends where the device is")
+        check(route.travelled(after: 0).count == 1, "at the start nothing is travelled but the start")
+
         check(abs(Route.heading(from: points[1], to: points[0]) - 180) < 0.01, "south is 180°")
         check(abs(Route.heading(from: points[1], to: CLLocationCoordinate2D(latitude: 0.009, longitude: -0.009)) - 270) < 0.01, "west is 270°")
 

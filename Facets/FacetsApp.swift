@@ -65,9 +65,9 @@ struct FacetsApp: App {
                     ContentUnavailableView("No Devices", systemImage: "macwindow", description: Text("Open a Facets window to move its devices along a route."))
                 }
             }
-                .frame(minWidth: 560, minHeight: 400)
+                .frame(minWidth: 720, minHeight: 480)
         }
-        .defaultSize(width: 760, height: 620)
+        .defaultSize(width: 1080, height: 720)
 
         Settings {
             SettingsView()

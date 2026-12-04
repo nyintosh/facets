@@ -68,6 +68,17 @@ struct Device: Identifiable, Hashable {
         all.first { $0.name == name }
     }
 
+    /// The symbol for the kind of device, as on a pane's bar.
+    var symbol: String {
+        switch platform {
+        case .iOS: "iphone"
+        case .iPadOS: "ipad"
+        case .android: "smartphone"
+        case .macOS: "laptopcomputer"
+        case .windows: size.width > 1600 ? "desktopcomputer" : "laptopcomputer"
+        }
+    }
+
     private static func iPhone(_ name: String, _ width: CGFloat, _ height: CGFloat, unfolded: CGSize? = nil, simulator: String) -> Device {
         Device(name: name, group: "iPhone", platform: .iOS, size: CGSize(width: width, height: height), scale: 3, touch: true, unfolded: unfolded, simulator: simulator)
     }

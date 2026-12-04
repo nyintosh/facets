@@ -13,9 +13,9 @@ struct Position: Equatable {
 /// A way from one place to another that every device moves along, as a phone's GPS reports a walk or a drive.
 struct Route: Identifiable {
     enum Travel: String, CaseIterable, Identifiable {
+        case driving = "Driving"
         case walking = "Walking"
         case cycling = "Cycling"
-        case driving = "Driving"
 
         var id: Self { self }
     }
@@ -74,6 +74,13 @@ struct Route: Identifiable {
             heading: Self.heading(from: start, to: points[end]),
             speed: speed
         )
+    }
+
+    /// The way already travelled after `elapsed` seconds: the points passed, then where the device is.
+    func travelled(after elapsed: Double) -> [CLLocationCoordinate2D] {
+        let travelled = min(max(elapsed, 0) * speed, length)
+        let here = position(after: elapsed)
+        return zip(points, distances).filter { $0.1 < travelled }.map(\.0) + [CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)]
     }
 
     /// The compass bearing from one point to another, in degrees clockwise from north.

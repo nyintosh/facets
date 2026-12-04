@@ -181,7 +181,7 @@ struct PaneView: View {
     private func row(_ device: Device?, icon: Bool, size: String?, buttons: Bool, removeInMenu: Bool = false, browserInMenu: Bool = false, shortName: Bool = false) -> some View {
         HStack(spacing: 6) {
             if icon {
-                Image(systemName: symbol(device))
+                Image(systemName: device?.symbol ?? "rectangle")
                     .foregroundStyle(.secondary)
                     .frame(width: 18)
                     .accessibilityHidden(true)
@@ -369,17 +369,6 @@ struct PaneView: View {
             )
             .help("Drag to Move")
             .accessibilityHidden(true)
-    }
-
-    private func symbol(_ device: Device?) -> String {
-        guard let device else { return "rectangle" }
-        switch device.platform {
-        case .iOS: return "iphone"
-        case .iPadOS: return "ipad"
-        case .android: return "smartphone"
-        case .macOS: return "laptopcomputer"
-        case .windows: return device.size.width > 1600 ? "desktopcomputer" : "laptopcomputer"
-        }
     }
 
     private var devicePicker: some View {

@@ -35,6 +35,8 @@ struct RouteView: View {
     @FocusState private var editing: End?
     @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
     @State private var visible: MKCoordinateRegion?
+    /// Which way the map faces, so the devices' heading points the right way on it.
+    @State private var cameraHeading = 0.0
     @State private var pointer = Pointer()
 
     private final class Pointer {
@@ -48,10 +50,14 @@ struct RouteView: View {
     var body: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
+                .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             map
         }
+        // As Maps: the map fills the window, with no title over it.
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .onAppear {
             // The route the devices are on, if any, shows as it was found.
             guard let route = facets.simulatedRoute, let first = route.points.first, let last = route.points.last else { return }
@@ -70,84 +76,87 @@ struct RouteView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                VStack(spacing: 6) {
-                    field(.start)
-                    field(.end)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Simulate Route")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                Picker("Travel", selection: $travel) {
+                    ForEach(Route.Travel.allCases) { Label($0.rawValue, systemImage: $0.symbol).labelStyle(.iconOnly).tag($0) }
                 }
-                Button("Swap Start and End", systemImage: "arrow.up.arrow.down") {
-                    swap(&start, &end)
-                    swap(&startText, &endText)
-                }
-                .labelStyle(.iconTarget(22))
-                .buttonStyle(.borderless)
-                .help("Swap Start and End")
-                .disabled(start == nil && end == nil)
-            }
-            Picker("Travel", selection: $travel) {
-                ForEach(Route.Travel.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            Divider()
-            if let searching, !suggestions.results.isEmpty {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .help("How the devices travel")
+                places
+                if let searching, !suggestions.results.isEmpty {
+                    VStack(spacing: 0) {
                         ForEach(suggestions.results, id: \.self) { suggestion in
-                            Button {
-                                choose(suggestion, for: searching)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(suggestion.title)
-                                        .lineLimit(1)
-                                    if !suggestion.subtitle.isEmpty {
-                                        Text(suggestion.subtitle)
-                                            .font(.callout)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 6)
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            Divider()
+                            SuggestionRow(suggestion: suggestion) { choose(suggestion, for: searching) }
                         }
                     }
-                }
-            } else if finding {
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Finding the way…")
+                } else if finding {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Finding the way…")
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                } else if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.secondary)
+                } else if let found {
+                    card(for: found)
+                } else {
+                    Text("Search for where the devices start and end, or click the map for each. Right-click the map to set either one there.")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-            } else if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.secondary)
-            } else if let found {
-                summary(of: found)
-            } else {
-                Text("Search for where the devices start and end, or click the map for each. Right-click the map to set either one there.")
-                    .foregroundStyle(.secondary)
+                devices
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
-        .padding(12)
+    }
+
+    /// Start and end in one rounded box, as Maps' directions have them, with the swap beside them.
+    private var places: some View {
+        HStack(spacing: 4) {
+            VStack(spacing: 0) {
+                field(.start)
+                Divider()
+                    .padding(.leading, 38)
+                field(.end)
+            }
+            Button("Swap Start and End", systemImage: "arrow.up.arrow.down") {
+                swap(&start, &end)
+                swap(&startText, &endText)
+            }
+            .labelStyle(.iconTarget(24))
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Swap Start and End")
+            .disabled(start == nil && end == nil)
+            .padding(.trailing, 6)
+        }
+        .background(.fill.quaternary, in: .rect(cornerRadius: 12))
     }
 
     private func field(_ which: End) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: which == .start ? "circle.circle.fill" : "mappin.circle.fill")
-                .foregroundStyle(which == .start ? .green : .red)
+                .font(.system(size: 18))
+                .foregroundStyle(.white, which == .start ? .green : .red)
                 .accessibilityHidden(true)
             TextField(which == .start ? "Start" : "End", text: text(for: which), prompt: Text(which == .start ? "Start" : "End"))
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .focused($editing, equals: which)
                 .onSubmit { submit(which) }
         }
+        .padding(.horizontal, 10)
+        .frame(height: 38)
     }
 
     /// What's typed in a field; typing forgets the place it named and asks for suggestions. A field also sets its
@@ -169,31 +178,39 @@ struct RouteView: View {
         }
     }
 
-    @ViewBuilder private func summary(of route: Route) -> some View {
+    /// The way found, as Maps shows a route: its time large, its distance under it, and here what moves the devices.
+    private func card(for route: Route) -> some View {
         let simulating = facets.simulatedRoute?.id == route.id
         let arrived = simulating && facets.routeElapsed >= route.duration
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(Route.time(route.duration)), \(Route.distance(route.length))")
-                    .font(.title3.weight(.semibold))
-                Text("\(route.travel.rawValue) from \(route.from) to \(route.to)")
+                Text(Route.time(route.duration))
+                    .font(.title2.bold())
+                Text("\(Route.distance(route.length)) · \(route.travel.rawValue)")
                     .foregroundStyle(.secondary)
             }
             if simulating {
-                ProgressView(value: min(facets.routeElapsed, route.duration), total: route.duration)
-                Text(arrived ? "Arrived" : "\(Route.distance(facets.routeElapsed * route.speed)) of \(Route.distance(route.length)), \(Route.time((route.duration - facets.routeElapsed) / facets.routeRate)) left")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: min(facets.routeElapsed, route.duration), total: route.duration)
+                        .tint(.blue)
+                    Text(arrived ? "Arrived at \(route.to)" : "\(Route.time((route.duration - facets.routeElapsed) / facets.routeRate)) left · \(Route.distance(max(route.length - facets.routeElapsed * route.speed, 0)))")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                }
             }
             HStack(spacing: 8) {
                 if !simulating {
-                    Button("Start", systemImage: "play.fill") { facets.simulate(route) }
+                    Button("Start", systemImage: "location.fill") { facets.simulate(route) }
                         .buttonStyle(.borderedProminent)
+                        .tint(.green)
                 } else if facets.routePlaying {
                     Button("Pause", systemImage: "pause.fill", action: facets.pauseRoute)
                 } else {
                     Button(arrived ? "Start Again" : "Resume", systemImage: "play.fill", action: facets.playRoute)
                         .buttonStyle(.borderedProminent)
+                        .tint(.green)
                 }
                 if simulating {
                     Button("Stop", systemImage: "stop.fill", action: facets.stopRoute)
@@ -207,69 +224,135 @@ struct RouteView: View {
                 .fixedSize()
                 .help("How many times faster than real time")
             }
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
-            Text("Each device's page is told where it is every second, with its heading and speed.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.fill.quaternary, in: .rect(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.blue, lineWidth: 2)
+        }
+    }
+
+    /// The tab's devices, each told where it is, listed as Find My lists devices.
+    @ViewBuilder private var devices: some View {
+        if !facets.panes.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Devices")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                ForEach(facets.panes) { pane in
+                    HStack(spacing: 10) {
+                        Image(systemName: Device.named(pane.device)?.symbol ?? "rectangle")
+                            .font(.system(size: 14))
+                            .frame(width: 32, height: 32)
+                            .background(.fill.tertiary, in: .circle)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(pane.device)
+                                .fontWeight(.semibold)
+                                .lineLimit(1)
+                            Text(pane.browser)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if facets.simulatedRoute != nil {
+                            Image(systemName: "location.fill")
+                                .foregroundStyle(.blue)
+                                .help("Moving along the route")
+                        }
+                    }
+                    .padding(.vertical, 5)
+                }
+            }
         }
     }
 
     private var map: some View {
-        MapReader { proxy in
-            Map(position: $camera) {
-                if let found {
-                    MapPolyline(coordinates: found.points)
-                        .stroke(.tint, lineWidth: 6)
-                }
-                if let start {
-                    Marker(start.name ?? "Start", systemImage: "circle.circle.fill", coordinate: start.location.coordinate)
-                        .tint(.green)
-                }
-                if let end {
-                    Marker(end.name ?? "End", systemImage: "flag.checkered", coordinate: end.location.coordinate)
-                        .tint(.red)
-                }
-                if facets.simulatedRoute != nil, let position = facets.emulatedLocation {
-                    Annotation("Devices", coordinate: CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude), anchor: .center) {
-                        Circle()
-                            .fill(.blue)
-                            .stroke(.white, lineWidth: 3)
-                            .frame(width: 18, height: 18)
-                            .shadow(radius: 2)
+        ZStack(alignment: .top) {
+            MapReader { proxy in
+                Map(position: $camera) {
+                    if let found {
+                        // Maps' route: a blue line with a darker edge, the way already travelled in grey.
+                        MapPolyline(coordinates: found.points)
+                            .stroke(Self.routeEdge, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                        MapPolyline(coordinates: found.points)
+                            .stroke(.blue, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                        if facets.simulatedRoute?.id == found.id, facets.routeElapsed > 0 {
+                            MapPolyline(coordinates: found.travelled(after: facets.routeElapsed))
+                                .stroke(.gray, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                        }
+                        let middle = found.position(after: found.duration / 2)
+                        Annotation("", coordinate: CLLocationCoordinate2D(latitude: middle.latitude, longitude: middle.longitude), anchor: .bottom) {
+                            Text(Route.time(found.duration))
+                                .font(.callout.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.blue, in: .rect(cornerRadius: 8))
+                                .padding(.bottom, 8)
+                        }
+                        .annotationTitles(.hidden)
                     }
-                    .annotationTitles(.hidden)
+                    if let start {
+                        Marker(start.name ?? "Start", systemImage: "circle.circle.fill", coordinate: start.location.coordinate)
+                            .tint(.green)
+                    }
+                    if let end {
+                        Marker(end.name ?? "End", coordinate: end.location.coordinate)
+                            .tint(.red)
+                    }
+                    if facets.simulatedRoute != nil, let position = facets.emulatedLocation {
+                        Annotation("Devices", coordinate: CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude), anchor: .center) {
+                            LocationDot(heading: (position.speed ?? 0) > 0 ? position.heading.map { $0 - cameraHeading } : nil)
+                        }
+                        .annotationTitles(.hidden)
+                    }
+                }
+                .mapControls {
+                    MapCompass()
+                    MapPitchToggle()
+                    MapZoomStepper()
+                }
+                .onMapCameraChange { context in
+                    visible = context.region
+                    cameraHeading = context.camera.heading
+                }
+                // A click fills the field being edited, else the start while it's empty, else the end.
+                .onTapGesture { point in
+                    guard let coordinate = proxy.convert(point, from: .local) else { return }
+                    drop(at: coordinate, for: editing ?? (start == nil ? .start : .end))
+                }
+                // Where the pointer last was, for the context menu's place. Kept out of the view's state, so moving the
+                // pointer doesn't redraw the map.
+                .onContinuousHover { phase in
+                    if case .active(let point) = phase {
+                        pointer.point = point
+                    }
+                }
+                .contextMenu {
+                    Button("Start Here") { dropAtPointer(for: .start, proxy) }
+                    Button("End Here") { dropAtPointer(for: .end, proxy) }
                 }
             }
-            .onMapCameraChange { visible = $0.region }
-            // A click fills the field being edited, else the start while it's empty, else the end.
-            .onTapGesture { point in
-                guard let coordinate = proxy.convert(point, from: .local) else { return }
-                drop(at: coordinate, for: editing ?? (start == nil ? .start : .end))
-            }
-            // Where the pointer last was, for the context menu's place. Kept out of the view's state, so moving the
-            // pointer doesn't redraw the map.
-            .onContinuousHover { phase in
-                if case .active(let point) = phase {
-                    pointer.point = point
-                }
-            }
-            .contextMenu {
-                Button("Start Here") { dropAtPointer(for: .start, proxy) }
-                Button("End Here") { dropAtPointer(for: .end, proxy) }
-            }
-            .overlay(alignment: .top) {
-                if start == nil || end == nil {
-                    Text(start == nil ? "Click the map to set the start" : "Click the map to set the end")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.top, 10)
-                        .allowsHitTesting(false)
-                }
+            .ignoresSafeArea()
+            if start == nil || end == nil {
+                Text(start == nil ? "Click the map to set the start" : "Click the map to set the end")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.top, 10)
+                    .allowsHitTesting(false)
             }
         }
     }
+
+    /// The darker edge of the route's line.
+    private static let routeEdge = Color.blue.mix(with: .black, by: 0.3)
 
     private func dropAtPointer(for which: End, _ proxy: MapProxy) {
         guard let point = pointer.point, let coordinate = proxy.convert(point, from: .local) else { return }
@@ -371,6 +454,89 @@ struct RouteView: View {
     }
 }
 
+/// A suggested place, as Maps lists them: a pin, its name and where it is, highlighted under the pointer.
+private struct SuggestionRow: View {
+    let suggestion: MKLocalSearchCompletion
+    let choose: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 10) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white, .red)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(suggestion.title)
+                        .lineLimit(1)
+                    if !suggestion.subtitle.isEmpty {
+                        Text(suggestion.subtitle)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(hovered ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+    }
+}
+
+/// Where the devices are, drawn as Maps draws your location: a blue dot in a white ring with a soft pulse, and a beam
+/// the way it's heading while it moves.
+private struct LocationDot: View {
+    /// Degrees clockwise from the top of the map; nil while standing still.
+    let heading: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(.blue.opacity(0.25))
+                .frame(width: 64, height: 64)
+                .scaleEffect(pulsing ? 1 : 0.3)
+                .opacity(pulsing ? 0 : 1)
+            if let heading {
+                Beam()
+                    .fill(RadialGradient(colors: [.blue.opacity(0.55), .blue.opacity(0)], center: .center, startRadius: 6, endRadius: 32))
+                    .frame(width: 64, height: 64)
+                    .rotationEffect(.degrees(heading))
+            }
+            Circle()
+                .fill(.white)
+                .frame(width: 22, height: 22)
+                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+            Circle()
+                .fill(.blue)
+                .frame(width: 15, height: 15)
+        }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 2).repeatForever(autoreverses: false)) { pulsing = true }
+        }
+    }
+
+    /// A wedge from the middle toward the top, 60° wide.
+    private nonisolated struct Beam: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            path.move(to: center)
+            path.addArc(center: center, radius: rect.width / 2, startAngle: .degrees(-120), endAngle: .degrees(-60), clockwise: false)
+            path.closeSubpath()
+            return path
+        }
+    }
+}
+
 /// Places suggested while a place is typed, as Maps suggests them, nearest the part of the map shown first.
 @Observable
 final class PlaceSuggestions: NSObject {
@@ -416,6 +582,14 @@ struct RouteCommand: View {
 }
 
 extension Route.Travel {
+    var symbol: String {
+        switch self {
+        case .driving: "car.fill"
+        case .walking: "figure.walk"
+        case .cycling: "bicycle"
+        }
+    }
+
     var transportType: MKDirectionsTransportType {
         switch self {
         case .walking: .walking
