@@ -56,6 +56,19 @@ struct FacetsApp: App {
         }
         .defaultSize(width: 1100, height: 760)
 
+        Window("Simulate Route", id: RouteView.windowID) {
+            Group {
+                if let front = tabs.front {
+                    RouteView()
+                        .environment(front)
+                } else {
+                    ContentUnavailableView("No Devices", systemImage: "macwindow", description: Text("Open a Facets window to move its devices along a route."))
+                }
+            }
+                .frame(minWidth: 560, minHeight: 400)
+        }
+        .defaultSize(width: 760, height: 620)
+
         Settings {
             SettingsView()
                 .environment(tabs.front)

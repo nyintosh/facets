@@ -226,8 +226,19 @@ enum PaneScript {
     // A page the app moved stays quiet for a moment, so panes never echo each other.
     /// Gives a WebKit page the location it asked for (`id`), or why it can't have it, as the Geolocation API's error
     /// codes: 1 not allowed, 2 not found.
-    static func located(_ id: Int, latitude: Double, longitude: Double, accuracy: Double) -> String {
-        "window.__facetsLocated?.(\(id), { latitude: \(latitude), longitude: \(longitude), accuracy: \(accuracy) })"
+    static func located(_ id: Int, at position: Position) -> String {
+        "window.__facetsLocated?.(\(id), \(coordinates(position)))"
+    }
+
+    /// A new position for every watch the page has that was answered with one.
+    static func moved(to position: Position) -> String {
+        "window.__facetsMoved?.(\(coordinates(position)))"
+    }
+
+    private static func coordinates(_ position: Position) -> String {
+        let heading = position.heading.map { "\($0)" } ?? "null"
+        let speed = position.speed.map { "\($0)" } ?? "null"
+        return "{ latitude: \(position.latitude), longitude: \(position.longitude), accuracy: \(position.accuracy), heading: \(heading), speed: \(speed) }"
     }
 
     static func notLocated(_ id: Int, code: Int, message: String) -> String {
@@ -314,7 +325,7 @@ enum PaneScript {
           // (its mobile site, say), or for only a new fragment, it opens the address.
           // WebKit on the Mac has no location for an app's web view, so the page's Geolocation API asks the app, which
           // asks the person and reads the Mac's location. A request runs out after its timeout, as the API's own does;
-          // a watch gets the position once, since a Mac rarely moves.
+          // a watch gets the Mac's position once, since a Mac rarely moves, and then each position of a route.
           if (\(providesLocation) && navigator.geolocation) {
             const calls = new Map();
             let last = 0;
@@ -325,7 +336,8 @@ enum PaneScript {
               clearTimeout(call.timer);
               if (!call.watch) calls.delete(id);
               if (place) {
-                call.success?.({ coords: { ...place, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() });
+                call.located = true;
+                call.success?.({ coords: { altitude: null, altitudeAccuracy: null, heading: null, speed: null, ...place }, timestamp: Date.now() });
               } else {
                 call.failure?.({ ...codes, ...error });
               }
@@ -339,6 +351,11 @@ enum PaneScript {
               calls.set(id, call);
               post({ kind: 'location', id, origin: location.origin });
               return id;
+            };
+            window.__facetsMoved = place => {
+              for (const [id, call] of calls) {
+                if (call.located) window.__facetsLocated(id, place);
+              }
             };
             navigator.geolocation.getCurrentPosition = (success, failure, options) => { ask(success, failure, options, false); };
             navigator.geolocation.watchPosition = (success, failure, options) => ask(success, failure, options, true);

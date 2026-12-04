@@ -60,6 +60,9 @@ struct Conditions: Equatable {
             case .sydney: ("en-AU", "Australia/Sydney", -33.8688, 151.2093)
             }
         }
+
+        /// How near, in metres, a place says the device is.
+        static let accuracy = 50.0
     }
 
     /// How much slower the page's processor runs, as Chrome DevTools' CPU throttling; Chromium only.
@@ -109,6 +112,7 @@ struct ConditionsMenuItems: View {
         Picker("Language, Time Zone and Location", selection: $facets.conditions.region) {
             ForEach(Conditions.Region.allCases) { Text($0.rawValue).tag($0) }
         }
+        RouteCommand()
         Picker("CPU", selection: $facets.conditions.cpu) {
             ForEach(Conditions.CPU.allCases) { Text($0.rawValue).tag($0) }
         }
@@ -139,13 +143,6 @@ extension Facets {
             let place = conditions.region.place
             view.sendDevToolsMethod("Emulation.setLocaleOverride", params: place.map { ["locale": $0.locale] } ?? [:])
             view.sendDevToolsMethod("Emulation.setTimezoneOverride", params: ["timezoneId": place?.timeZone ?? ""])
-            if let place {
-                view.sendDevToolsMethod("Emulation.setGeolocationOverride", params: ["latitude": place.latitude, "longitude": place.longitude, "accuracy": 50])
-                // A page asking for the location gets it without a prompt nobody could answer here.
-                view.sendDevToolsMethod("Browser.grantPermissions", params: ["permissions": ["geolocation"]])
-            } else {
-                view.sendDevToolsMethod("Emulation.clearGeolocationOverride", params: [:])
-            }
         } else if let page = firefoxPages[pane] {
             page.emulate(conditions)
         } else if let webView = webViews[pane] {
@@ -160,6 +157,38 @@ extension Facets {
             inspector.connect()
             inspector.send("Page.overrideUserPreference", params: conditions.reducedMotion ? ["name": "PrefersReducedMotion", "value": "Reduce"] : ["name": "PrefersReducedMotion"])
             inspector.send("Network.setEmulatedConditions", params: ["bytesPerSecondLimit": conditions.network.limits?.down ?? 0])
+        }
+        applyLocation(to: pane)
+    }
+
+    /// Where every page is told the device is: on the route while one is set, else at the place from Conditions;
+    /// nil leaves this Mac's own location.
+    var emulatedLocation: Position? {
+        if let route = simulatedRoute {
+            return route.position(after: routeElapsed)
+        }
+        return conditions.region.place.map { Position(latitude: $0.latitude, longitude: $0.longitude, accuracy: Conditions.Region.accuracy) }
+    }
+
+    /// Tells a pane's page where the device is, in its engine's way.
+    func applyLocation(to pane: Pane.ID) {
+        let position = emulatedLocation
+        if let view = chromiumViews[pane] {
+            if let position {
+                var params: [String: Any] = ["latitude": position.latitude, "longitude": position.longitude, "accuracy": position.accuracy]
+                params["heading"] = position.heading
+                params["speed"] = position.speed
+                view.sendDevToolsMethod("Emulation.setGeolocationOverride", params: params)
+                // A page asking for the location gets it without a prompt nobody could answer here.
+                view.sendDevToolsMethod("Browser.grantPermissions", params: ["permissions": ["geolocation"]])
+            } else {
+                view.sendDevToolsMethod("Emulation.clearGeolocationOverride", params: [:])
+            }
+        } else if let page = firefoxPages[pane] {
+            page.emulateLocation(position)
+        } else if let position, let webView = webViews[pane] {
+            // The page's watches hear of it; a request asks the app (`locationWanted`).
+            webView.evaluateJavaScript(PaneScript.moved(to: position))
         }
     }
 }

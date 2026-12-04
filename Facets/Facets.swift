@@ -152,6 +152,13 @@ final class Facets: Identifiable {
             }
         }
     }
+    /// The route every device moves along while one is set (Simulate Route), the seconds travelled on it, whether it
+    /// moves on, and how many times faster than real time.
+    var simulatedRoute: Route?
+    var routeElapsed = 0.0
+    var routePlaying = false
+    var routeRate = 1.0
+    @ObservationIgnored var routeMoves: Task<Void, Never>?
     /// Each device's page as it was when Take Before was last pressed, as PNG data, and when that was.
     @ObservationIgnored var befores: [Pane.ID: Data] = [:]
     var beforeTaken: Date?
@@ -494,9 +501,9 @@ final class Facets: Identifiable {
                 run(PaneScript.type(value, checked: checked, in: selector), besides: pane)
             }
         case .locationWanted(let id, let origin):
-            // A place from Conditions answers at once, as it does in Chromium.
-            if let place = conditions.region.place {
-                webViews[pane]?.evaluateJavaScript(PaneScript.located(id, latitude: place.latitude, longitude: place.longitude, accuracy: 50))
+            // A route or a place from Conditions answers at once, as it does in Chromium.
+            if let position = emulatedLocation {
+                webViews[pane]?.evaluateJavaScript(PaneScript.located(id, at: position))
                 return
             }
             askLocation(for: origin) { [weak self] allowed in
@@ -505,7 +512,7 @@ final class Facets: Identifiable {
                     return
                 }
                 DeviceLocation.shared.locate { location in
-                    let script = location.map { PaneScript.located(id, latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude, accuracy: $0.horizontalAccuracy) }
+                    let script = location.map { PaneScript.located(id, at: Position(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude, accuracy: $0.horizontalAccuracy)) }
                         ?? PaneScript.notLocated(id, code: 2, message: "Position unavailable")
                     self?.webViews[pane]?.evaluateJavaScript(script)
                 }

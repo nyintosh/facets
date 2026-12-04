@@ -195,6 +195,14 @@ enum MCPTools {
             "cpu": ["type": "string", "enum": Conditions.CPU.allCases.map(\.rawValue)],
             "tab": tab,
         ]),
+        tool("simulate_route", "Moves every device's location along a route, in a tab, as its GPS would report a walk, a ride or a drive: from one place to another by the way Apple Maps finds, at the pace Apple Maps expects, one position a second with heading and speed. Pages' watchPosition calls get each position. Places are names or addresses, searched for as in Apple Maps, or \"latitude, longitude\". stop ends it; the devices go back to the place from set_conditions, or this Mac's location.", [
+            "from": property("string", "Where the devices start."),
+            "to": property("string", "Where the devices end."),
+            "travel": ["type": "string", "enum": Route.Travel.allCases.map(\.rawValue), "description": "How the devices travel; Walking at first."],
+            "rate": ["type": "number", "enum": Facets.routeRates, "description": "How many times faster than real time; 1 at first."],
+            "stop": property("boolean", "End the route instead."),
+            "tab": tab,
+        ]),
     ]
 
     private static func tool(_ name: String, _ description: String, _ properties: [String: Any], required: [String] = []) -> [String: Any] {
@@ -551,6 +559,30 @@ enum MCPTools {
             facets.notice = nil
             facets.conditions = conditions
             return text("Appearance: \(conditions.appearance.rawValue). Reduce Motion: \(conditions.reducedMotion ? "on" : "off"). Network: \(conditions.network.rawValue). Place: \(conditions.region.rawValue). CPU: \(conditions.cpu.rawValue)." + (facets.notice.map { " \($0)." } ?? ""))
+        case "simulate_route":
+            if arguments["stop"] as? Bool == true {
+                facets.stopRoute()
+                return text("The route has ended.")
+            }
+            guard let from = arguments["from"] as? String, let to = arguments["to"] as? String else { return failure("Give from and to, or stop.") }
+            var travel = Route.Travel.walking
+            if let value = arguments["travel"] as? String {
+                guard let given = Route.Travel(rawValue: value) else { return failure("Unknown travel.") }
+                travel = given
+            }
+            if let rate = arguments["rate"] as? Double {
+                guard Facets.routeRates.contains(rate) else { return failure("The rate is one of \(Facets.routeRates.map { $0.formatted() }.formatted(.list(type: .or))).") }
+                facets.routeRate = rate
+            }
+            do {
+                let route = try await Route.find(from: from, to: to, travel: travel)
+                facets.simulate(route)
+                let length = Measurement(value: route.length, unit: UnitLength.meters).formatted(.measurement(width: .abbreviated, usage: .road))
+                let time = Duration.seconds(route.duration / facets.routeRate).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+                return text("\(travel.rawValue) from \(route.from) to \(route.to): \(length) at \(route.speed.formatted(.number.precision(.fractionLength(1)))) m/s, \(time) at \(facets.routeRate.formatted())×.")
+            } catch {
+                return failure(error.localizedDescription)
+            }
         default:
             return nil
         }

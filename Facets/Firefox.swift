@@ -576,12 +576,17 @@ final class FirefoxPage {
         setUp("emulation.setNetworkConditions", ["networkConditions": conditions.network == .offline ? ["type": "offline"] : NSNull(), "contexts": contexts])
         setUp("emulation.setLocaleOverride", ["locale": place.map { $0.locale as Any } ?? NSNull(), "contexts": contexts])
         setUp("emulation.setTimezoneOverride", ["timezone": place.map { $0.timeZone as Any } ?? NSNull(), "contexts": contexts])
-        let coordinates: Any = place.map { ["latitude": $0.latitude, "longitude": $0.longitude, "accuracy": Self.placeAccuracy] } ?? NSNull()
-        setUp("emulation.setGeolocationOverride", ["coordinates": coordinates, "contexts": contexts])
     }
 
-    /// How near, in metres, a place from Conditions says the device is, as for Chromium devices.
-    private static let placeAccuracy = 50
+    /// Tells the page where the device is; nil leaves this Mac's own location.
+    func emulateLocation(_ position: Position?) {
+        guard let context else { return }
+        let coordinates: Any = position.map { position in
+            ["latitude": position.latitude, "longitude": position.longitude, "accuracy": position.accuracy,
+             "heading": position.heading ?? NSNull(), "speed": position.speed ?? NSNull()] as [String: Any]
+        } ?? NSNull()
+        setUp("emulation.setGeolocationOverride", ["coordinates": coordinates, "contexts": [context]])
+    }
 
     /// Every request goes to the network, as with Disable Cache in the tools.
     func disableCache(_ disabled: Bool) {
