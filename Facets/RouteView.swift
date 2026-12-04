@@ -35,6 +35,11 @@ struct RouteView: View {
     @FocusState private var editing: End?
     @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
     @State private var visible: MKCoordinateRegion?
+    @State private var pointer = Pointer()
+
+    private final class Pointer {
+        var point: CGPoint?
+    }
 
     private var ends: Ends {
         Ends(start: start, end: end, travel: travel)
@@ -125,7 +130,7 @@ struct RouteView: View {
             } else if let found {
                 summary(of: found)
             } else {
-                Text("Search for where the devices start and end, or click the map for each.")
+                Text("Search for where the devices start and end, or click the map for each. Right-click the map to set either one there.")
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -236,16 +241,43 @@ struct RouteView: View {
                 }
             }
             .onMapCameraChange { visible = $0.region }
+            // A click fills the field being edited, else the start while it's empty, else the end.
             .onTapGesture { point in
                 guard let coordinate = proxy.convert(point, from: .local) else { return }
-                drop(at: coordinate)
+                drop(at: coordinate, for: editing ?? (start == nil ? .start : .end))
+            }
+            // Where the pointer last was, for the context menu's place. Kept out of the view's state, so moving the
+            // pointer doesn't redraw the map.
+            .onContinuousHover { phase in
+                if case .active(let point) = phase {
+                    pointer.point = point
+                }
+            }
+            .contextMenu {
+                Button("Start Here") { dropAtPointer(for: .start, proxy) }
+                Button("End Here") { dropAtPointer(for: .end, proxy) }
+            }
+            .overlay(alignment: .top) {
+                if start == nil || end == nil {
+                    Text(start == nil ? "Click the map to set the start" : "Click the map to set the end")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .glassEffect(.regular, in: .capsule)
+                        .padding(.top, 10)
+                        .allowsHitTesting(false)
+                }
             }
         }
     }
 
-    /// Fills the field being edited, else the first empty one (the end once both are set), with the place clicked.
-    private func drop(at coordinate: CLLocationCoordinate2D) {
-        let which = editing ?? (start == nil ? .start : .end)
+    private func dropAtPointer(for which: End, _ proxy: MapProxy) {
+        guard let point = pointer.point, let coordinate = proxy.convert(point, from: .local) else { return }
+        drop(at: coordinate, for: which)
+    }
+
+    /// Sets a field to the place clicked: at once by its coordinates, then by its name once Apple Maps gives it.
+    private func drop(at coordinate: CLLocationCoordinate2D, for which: End) {
         let named = Self.item(at: coordinate, named: Route.coordinates(coordinate))
         set(named, for: which, fitting: false)
         Task {
