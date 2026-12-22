@@ -130,7 +130,9 @@ class App : public CefApp, public CefBrowserProcessHandler {
         command_line->AppendSwitch("disable-background-timer-throttling");
         command_line->AppendSwitch("disable-backgrounding-occluded-windows");
         std::string disabled = command_line->GetSwitchValue("disable-features").ToString();
-        command_line->AppendSwitchWithValue("disable-features", (disabled.empty() ? "" : disabled + ",") + "MacWebContentsOcclusion,CalculateNativeWinOcclusion");
+        // FileChooserMinWindowSize: Chromium opens no file panel for a browser smaller than 400 × 300, which a phone's
+        // pane mostly is, and takes a click on an upload control as cancelled.
+        command_line->AppendSwitchWithValue("disable-features", (disabled.empty() ? "" : disabled + ",") + "MacWebContentsOcclusion,CalculateNativeWinOcclusion,FileChooserMinWindowSize");
     }
 
     // Called on any thread.

@@ -157,6 +157,11 @@ final class Tabs {
         windows[facets.id]?.makeKeyAndOrderFront(nil)
     }
 
+    /// The window a tab is in.
+    func window(of facets: Facets) -> NSWindow? {
+        windows[facets.id]
+    }
+
     /// Opens a page from the history in the tab in front, or in a new window (`newWindow`) when none is open.
     func open(_ url: URL, newWindow: () -> Void) {
         if let front {

@@ -88,6 +88,16 @@ struct WebPane: NSViewRepresentable {
             return nil
         }
 
+        /// A file upload control was clicked. WebKit on the Mac shows no panel of its own and takes the click as
+        /// cancelled, so the pane shows one on its window, as Safari does.
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+            guard let window = webView.window else { return nil }
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.canChooseDirectories = parameters.allowsDirectories
+            return await panel.beginSheetModal(for: window) == .OK ? panel.urls : nil
+        }
+
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             facets.loadErrors[paneID] = nil
         }

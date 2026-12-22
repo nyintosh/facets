@@ -211,6 +211,8 @@ final class Firefox {
             }
             // Whole modules, so an event an older Firefox doesn't know can't refuse the lot.
             post("session.subscribe", ["events": ["browsingContext", "network", "script"]]) { _ in }
+            // By itself, so a Firefox without this event still reports the rest.
+            post("session.subscribe", ["events": ["input.fileDialogOpened"]]) { _ in }
             // The page Firefox started with goes to the first pane.
             post("browsingContext.getTree", ["maxDepth": 0]) { [weak self] tree in
                 guard let self else { return }
@@ -835,6 +837,8 @@ final class FirefoxPage {
                 loaded = url
             }
             facets.received(message, from: paneID)
+        case "input.fileDialogOpened":
+            chooseFiles(for: params)
         default:
             if method.hasPrefix("network.") {
                 network(method, params)
@@ -845,6 +849,19 @@ final class FirefoxPage {
     // A load's progress has no measure in BiDi; these mark its start and its document being read.
     private static let startedProgress = 0.1
     private static let parsedProgress = 0.6
+
+    /// A file upload control was clicked. Nobody sees the hidden Firefox's own panel, so the pane shows one on its
+    /// window and gives the control the files chosen.
+    private func chooseFiles(for params: [String: Any]) {
+        guard let facets, let context, let window = Tabs.shared.window(of: facets),
+              let element = (params["element"] as? [String: Any])?["sharedId"] as? String else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = params["multiple"] as? Bool ?? false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, self.context == context else { return }
+            firefox.send("input.setFiles", ["context": context, "element": ["sharedId": element], "files": panel.urls.map(\.path)])
+        }
+    }
 
     /// The page has loaded: its address, title and icon, and whether it can go back or forward.
     private func pageLoaded(_ address: URL) {
