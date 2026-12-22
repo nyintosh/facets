@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.3.1]
+- **Upload controls open a file panel:** clicking a page's file upload control now lets you choose files on Safari, Chrome and Firefox devices; before, only dropping a file onto it worked.
+
 ## [1.3]
 - **Simulate Route:** every device moves from one place to another along the way Apple Maps finds, walking, cycling or driving, as its GPS would report it: a position a second with heading and speed, at up to 20 times real time. Search for the places with suggestions, or click or right-click the map; pages' `watchPosition` follows the devices in Safari, Chrome and Firefox. Find it under Conditions, or ask for it over MCP with `simulate_route`.
 - **Icons in the Conditions and Screenshot menus,** and a new Conditions button that lights up while any condition or a route is on.
