@@ -3,6 +3,17 @@
     <channel>
         <title>Facets</title>
         <item>
+            <title>1.3.1</title>
+            <pubDate>Tue, 22 Dec 2026 14:16:33 +0700</pubDate>
+            <sparkle:version>144</sparkle:version>
+            <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- **Upload controls open a file panel:** clicking a page's file upload control now lets you choose files on Safari, Chrome and Firefox devices; before, only dropping a file onto it worked.
+
+]]></description>
+            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.3.1/Facets-1.3.1.dmg" length="180408540" type="application/octet-stream" sparkle:edSignature="nXK5Zs+YwYRmnXNMotxJdHKS2JW1vrqeCLqz3aBB5bMKNIQw2z3x2Oa6YICJQwJ/7K9GuODyYXsWggD/yUgnCA=="/>
+        </item>
+        <item>
             <title>1.3</title>
             <pubDate>Fri, 04 Dec 2026 16:14:18 +0700</pubDate>
             <sparkle:version>140</sparkle:version>
@@ -27,17 +38,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.2.2/Facets-1.2.2.dmg" length="179952144" type="application/octet-stream" sparkle:edSignature="Gk2fSuoCA1mg/eoS9oOq9BWknTCGacXcpTSmrX0T/QWpPQc+5I30yIQBTABjIolz6001XMwfpbEbyGvqzRioDA=="/>
-        </item>
-        <item>
-            <title>1.2.1</title>
-            <pubDate>Thu, 03 Dec 2026 22:24:46 +0700</pubDate>
-            <sparkle:version>125</sparkle:version>
-            <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- **Firefox notices fit narrow panes:** the buttons stack when a pane is too narrow for them side by side, instead of spilling past its edge.
-
-]]></description>
-            <enclosure url="https://github.com/nyintosh/facets/releases/download/v1.2.1/Facets-1.2.1.dmg" length="179553711" type="application/octet-stream" sparkle:edSignature="mfD8mEXvrC4TbpPop6fcrk8Mqp3ItICSI2GQjpFS7sqW5YZfjb8f5gt3RGmTgcHbX9mmuaaFr5pP40bYkWJnCQ=="/>
         </item>
     </channel>
 </rss>
