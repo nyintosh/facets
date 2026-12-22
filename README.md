@@ -87,7 +87,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 - An unfolded foldable is one flat screen; the fold's viewport segments aren't emulated.
 - Sync Scrolling follows the page's main scroll, not scrollable areas inside it.
 - Sync Clicks and Typing finds an element by its place in the page, so a device whose layout has a different set of elements may miss it or reach another one.
-- The developer tools reach WebKit pages through WebKit's own Web Inspector, kept hidden, which is not a public interface; a macOS update can break them until Facets catches up. Offline and a place can't be set for WebKit devices.
+- The developer tools reach WebKit pages through WebKit's own Web Inspector, kept hidden, which is not a public interface; a macOS update can break them until Facets catches up. WebKit devices can't be set offline, and a place gives them its location but not its language or time zone.
 
 ## License
 
